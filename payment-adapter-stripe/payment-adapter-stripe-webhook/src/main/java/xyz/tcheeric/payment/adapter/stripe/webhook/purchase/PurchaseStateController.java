@@ -56,6 +56,9 @@ public class PurchaseStateController {
 
     public static final String PREFIX = "/api/v1/purchase-state";
     private static final Pattern HEX64 = Pattern.compile("^[0-9a-f]{64}$");
+    private static final Pattern UUID_SHAPE = Pattern.compile(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    private static final Pattern VOUCHER_TOKEN_SHAPE = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
 
     private final StripePurchaseRepository purchases;
     private final Nip98Verifier nip98;
@@ -157,7 +160,7 @@ public class PurchaseStateController {
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (readToken == null && consoleToken == null) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("error", "purchase state read token is not configured"));
+                    .body(Map.of("error", "no purchase state read or console token is configured"));
         }
         if (!bearerMatches(readToken, authorization) && !bearerMatches(consoleToken, authorization)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
@@ -186,12 +189,24 @@ public class PurchaseStateController {
         if (!bearerMatches(consoleToken, authorization)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        if (voucherId == null || voucherId.isBlank()) {
-            return ResponseEntity.notFound().build();
-        }
-        return purchases.findFirstByVoucherIdOrderByCreatedAtDesc(voucherId)
+        return canonicalVoucherId(voucherId)
+                .flatMap(purchases::findFirstByVoucherIdOrderByCreatedAtDesc)
                 .<ResponseEntity<?>>map(p -> ResponseEntity.ok(PurchaseState.of(p)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * A voucher id as stored: a UUID in lower case, or an opaque token of at most 64
+     * {@code [A-Za-z0-9_-]}. Anything else is empty, so it never reaches the repository.
+     */
+    static Optional<String> canonicalVoucherId(String voucherId) {
+        if (voucherId == null) {
+            return Optional.empty();
+        }
+        if (UUID_SHAPE.matcher(voucherId).matches()) {
+            return Optional.of(voucherId.toLowerCase(Locale.ROOT));
+        }
+        return VOUCHER_TOKEN_SHAPE.matcher(voucherId).matches() ? Optional.of(voucherId) : Optional.empty();
     }
 
     private static boolean bearerMatches(byte[] expected, String authorization) {

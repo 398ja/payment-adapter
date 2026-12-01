@@ -360,4 +360,51 @@ class PurchaseStateControllerTest {
             assertFalse(json.contains("acct_") || json.contains("cs_secret") || json.contains("example.invalid"), json);
         }
     }
+    // A malformed voucher id is 404 and never reaches the repository: traversal, 65 characters, SQL metacharacters.
+    @Test
+    void aMalformedVoucherIdIs404WithoutAQuery() {
+        for (String bad : new String[] {"../../etc/passwd", "a".repeat(65), "x' OR '1'='1", "v;DROP TABLE x",
+                "a%20b", "", "voucher id"}) {
+            assertEquals(404, controller.byVoucher(bad, "Bearer " + CONSOLE).getStatusCode().value(), bad);
+        }
+        verify(purchases, never()).findFirstByVoucherIdOrderByCreatedAtDesc(any());
+    }
+
+    // An upper-case UUID is normalised to lower case before the lookup and resolves.
+    @Test
+    void anUpperCaseUuidResolves() {
+        String stored = "3f0c2a1e-9b7d-4c3a-8e2f-0123456789ab";
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc(stored)).thenReturn(Optional.of(purchase(1000, null, false)));
+
+        assertEquals(200, controller.byVoucher(stored.toUpperCase(), "Bearer " + CONSOLE).getStatusCode().value());
+        verify(purchases).findFirstByVoucherIdOrderByCreatedAtDesc(stored);
+    }
+
+    // An opaque voucher token of exactly 64 allowed characters reaches the lookup unchanged.
+    @Test
+    void aSixtyFourCharacterTokenIsLookedUpAsIs() {
+        String token = "Ab_-".repeat(16);
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc(token)).thenReturn(Optional.of(purchase(1000, null, false)));
+
+        assertEquals(200, controller.byVoucher(token, "Bearer " + CONSOLE).getStatusCode().value());
+    }
+
+    // The gateway's read token is refused on /voucher, so the gateway never gains the by-voucher lookup.
+    @Test
+    void theGatewayReadTokenIsRefusedOnVoucher() {
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc(any())).thenReturn(Optional.of(purchase(1000, null, false)));
+
+        assertEquals(401, controller.byVoucher("8027e345", "Bearer " + READ).getStatusCode().value());
+        assertEquals(503, controller(READ, null).byVoucher("8027e345", "Bearer " + READ).getStatusCode().value());
+        verify(purchases, never()).findFirstByVoucherIdOrderByCreatedAtDesc(any());
+    }
+
+    // With neither token configured, /ref names both tokens in its 503.
+    @Test
+    void refNamesBothTokensWhenNeitherIsConfigured() {
+        ResponseEntity<?> r = controller(null, null).byRef("pi_3Abc", "Bearer x");
+
+        assertEquals(503, r.getStatusCode().value());
+        assertEquals(java.util.Map.of("error", "no purchase state read or console token is configured"), r.getBody());
+    }
 }
