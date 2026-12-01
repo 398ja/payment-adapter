@@ -38,6 +38,9 @@ class PurchaseStateControllerTest {
     static final String ORIGIN = "https://wallet.imani.casa";
     static final String READ = "read-only-token";
     static final String ISSUER = "issuer-token";
+    static final String OPERATOR = "operator-token";
+    static final String CONSOLE = "console-token";
+    static final String PAYPAL_CAPTURE = "3C679366HH908993F";
 
     final StripePurchaseRepository purchases = mock(StripePurchaseRepository.class);
     PurchaseStateController controller;
@@ -50,9 +53,14 @@ class PurchaseStateControllerTest {
     }
 
     PurchaseStateController controller(String readToken) {
+        return controller(readToken, CONSOLE);
+    }
+
+    PurchaseStateController controller(String readToken, String consoleToken) {
         return new PurchaseStateController(purchases,
                 new Nip98Verifier(Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC)),
-                List.of(ORIGIN + "/"), readToken, ISSUER, "operator-token");
+                List.of(ORIGIN + "/"),
+                new PurchaseStateController.Credentials(readToken, consoleToken, ISSUER, OPERATOR));
     }
 
     static String nip98(byte[] sk, String url, String method, long createdAt) throws Exception {
@@ -159,8 +167,8 @@ class PurchaseStateControllerTest {
 
     @Test
     void anUnsetOrReusedReadTokenRefusesEverything() {
-        assertEquals(503, controller(null).byRef("pi_3Abc", "Bearer x").getStatusCode().value());
-        assertEquals(503, controller(ISSUER).byRef("pi_3Abc", "Bearer " + ISSUER).getStatusCode().value());
+        assertEquals(503, controller(null, null).byRef("pi_3Abc", "Bearer x").getStatusCode().value());
+        assertEquals(503, controller(ISSUER, null).byRef("pi_3Abc", "Bearer " + ISSUER).getStatusCode().value());
     }
 
     @Test
@@ -233,5 +241,123 @@ class PurchaseStateControllerTest {
         }
         assertEquals(true, limited > 0, "the abuser is limited");
         assertEquals(404, controller.forHolder("pi_x", other).getStatusCode().value(), "another client is not");
+    }
+    // The console's own token reads a purchase by its processor reference.
+    @Test
+    void theConsoleReadsByRefWithItsOwnToken() {
+        when(purchases.findByPaymentIntentId("pi_3Abc")).thenReturn(Optional.of(purchase(1000, null, false)));
+
+        ResponseEntity<?> r = controller.byRef("pi_3Abc", "Bearer " + CONSOLE);
+
+        assertEquals(200, r.getStatusCode().value());
+        assertEquals("8027e345", ((PurchaseStateController.PurchaseState) r.getBody()).voucher_id());
+    }
+
+    // The console's own token reads a purchase by the voucher it was issued as.
+    @Test
+    void theConsoleReadsByVoucherWithItsOwnToken() {
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc("8027e345"))
+                .thenReturn(Optional.of(purchase(1000, 300L, false)));
+
+        ResponseEntity<?> r = controller.byVoucher("8027e345", "Bearer " + CONSOLE);
+
+        assertEquals(200, r.getStatusCode().value());
+        PurchaseStateController.PurchaseState s = (PurchaseStateController.PurchaseState) r.getBody();
+        assertEquals("pi_3Abc", s.ref());
+        assertEquals("PARTLY_REFUNDED", s.status());
+    }
+
+    // The gateway's read token, the issuer's and the operator's never read by voucher, nor does no token.
+    @Test
+    void onlyTheConsoleTokenReadsByVoucher() {
+        assertEquals(401, controller.byVoucher("8027e345", "Bearer " + READ).getStatusCode().value());
+        assertEquals(401, controller.byVoucher("8027e345", "Bearer " + ISSUER).getStatusCode().value());
+        assertEquals(401, controller.byVoucher("8027e345", "Bearer " + OPERATOR).getStatusCode().value());
+        assertEquals(401, controller.byVoucher("8027e345", "Bearer wrong").getStatusCode().value());
+        assertEquals(401, controller.byVoucher("8027e345", CONSOLE).getStatusCode().value());
+        assertEquals(401, controller.byVoucher("8027e345", null).getStatusCode().value());
+        verify(purchases, never()).findFirstByVoucherIdOrderByCreatedAtDesc(any());
+    }
+
+    // The issuer's and operator's tokens never read by ref, even with a console token configured.
+    @Test
+    void writerTokensNeverReadByRef() {
+        assertEquals(401, controller.byRef("pi_3Abc", "Bearer " + OPERATOR).getStatusCode().value());
+        assertEquals(401, controller.byRef("pi_3Abc", "Bearer wrong").getStatusCode().value());
+        verify(purchases, never()).findByPaymentIntentId(any());
+    }
+
+    // An unset console token, or one equal to the read, issuer or operator token, refuses every console call.
+    @Test
+    void anUnsetOrReusedConsoleTokenRefusesEveryConsoleCall() {
+        for (String reused : new String[] {null, "", " ", READ, ISSUER, OPERATOR}) {
+            PurchaseStateController c = controller(READ, reused);
+            assertEquals(503, c.byVoucher("8027e345", "Bearer " + reused).getStatusCode().value(), "voucher " + reused);
+            if (reused != null && !reused.isBlank() && !reused.equals(READ)) {
+                assertEquals(401, c.byRef("pi_3Abc", "Bearer " + reused).getStatusCode().value(), "ref " + reused);
+            }
+        }
+        assertEquals(503, controller(null, ISSUER).byRef("pi_3Abc", "Bearer " + ISSUER).getStatusCode().value());
+        assertEquals(503, controller(null, OPERATOR).byRef("pi_3Abc", "Bearer " + OPERATOR).getStatusCode().value());
+    }
+
+    // With no gateway read token, the console token alone still reads by ref.
+    @Test
+    void theConsoleReadsByRefWithoutAGatewayToken() {
+        when(purchases.findByPaymentIntentId("pi_3Abc")).thenReturn(Optional.of(purchase(1000, null, false)));
+        PurchaseStateController consoleOnly = controller(null, CONSOLE);
+
+        assertEquals(200, consoleOnly.byRef("pi_3Abc", "Bearer " + CONSOLE).getStatusCode().value());
+        assertEquals(401, consoleOnly.byRef("pi_3Abc", "Bearer " + READ).getStatusCode().value());
+    }
+
+    // A PayPal capture id resolves through /ref, because PayPal rows share stripe_purchase (V23).
+    @Test
+    void aPaypalCaptureResolvesByRefAndItsVoucherByVoucher() {
+        StripePurchase paypal = purchase(2500, null, false);
+        paypal.setPaymentIntentId(PAYPAL_CAPTURE);
+        paypal.setVoucherId("paypal-voucher");
+        when(purchases.findByPaymentIntentId(PAYPAL_CAPTURE)).thenReturn(Optional.of(paypal));
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc("paypal-voucher")).thenReturn(Optional.of(paypal));
+
+        ResponseEntity<?> byRef = controller.byRef(PAYPAL_CAPTURE, "Bearer " + CONSOLE);
+        ResponseEntity<?> byVoucher = controller.byVoucher("paypal-voucher", "Bearer " + CONSOLE);
+
+        assertEquals(200, byRef.getStatusCode().value());
+        assertEquals("paypal-voucher", ((PurchaseStateController.PurchaseState) byRef.getBody()).voucher_id());
+        assertEquals(PAYPAL_CAPTURE, ((PurchaseStateController.PurchaseState) byVoucher.getBody()).ref());
+    }
+
+    // An unknown voucher or ref is 404 to the console.
+    @Test
+    void anUnknownVoucherOrRefIs404ToTheConsole() {
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc(any())).thenReturn(Optional.empty());
+        when(purchases.findByPaymentIntentId(any())).thenReturn(Optional.empty());
+
+        assertEquals(404, controller.byVoucher("nope", "Bearer " + CONSOLE).getStatusCode().value());
+        assertEquals(404, controller.byRef("pi_unknown", "Bearer " + CONSOLE).getStatusCode().value());
+        assertEquals(404, controller.byRef(PAYPAL_CAPTURE, "Bearer " + CONSOLE).getStatusCode().value());
+    }
+
+    // Both console answers carry exactly the PurchaseState keys: no account, charge, session, email or draft secret.
+    @Test
+    void consoleAnswersCarryExactlyThePurchaseStateKeys() throws Exception {
+        StripePurchase p = purchase(1000, 300L, false);
+        p.setCheckoutSessionId("cs_secret");
+        when(purchases.findByPaymentIntentId("pi_3Abc")).thenReturn(Optional.of(p));
+        when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc("8027e345")).thenReturn(Optional.of(p));
+        java.util.Set<String> expected = java.util.Set.of("voucher_id", "ref", "paid_minor", "currency",
+                "refunded_amount_minor", "disputed", "dispute_status", "reversed_at", "backed_minor", "status",
+                "created_at");
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+
+        for (ResponseEntity<?> r : List.of(controller.byRef("pi_3Abc", "Bearer " + CONSOLE),
+                controller.byVoucher("8027e345", "Bearer " + CONSOLE))) {
+            String json = mapper.writeValueAsString(r.getBody());
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            mapper.readTree(json).fieldNames().forEachRemaining(keys::add);
+            assertEquals(expected, keys, json);
+            assertFalse(json.contains("acct_") || json.contains("cs_secret") || json.contains("example.invalid"), json);
+        }
     }
 }

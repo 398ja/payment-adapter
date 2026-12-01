@@ -283,6 +283,7 @@ never hold the issuer's power.
 |---|---|---|
 | `GET /api/v1/purchase-state/stall/{stallPubkey}` | the stall's wallet, its own sales (newest 200) | NIP-98 `Authorization: Nostr ...` signed by `stallPubkey`, `u` = one of `PURCHASE_STATE_PUBLIC_ORIGINS` + path, `method` GET, 60 s window |
 | `GET /api/v1/purchase-state/ref/{pi_...}` | gateway-customer's redeem guard | `Authorization: Bearer $PURCHASE_STATE_READ_TOKEN` (distinct from the issuer's and operator's, else 503) |
+| `GET /api/v1/purchase-state/ref/{ref}`, `GET /api/v1/purchase-state/voucher/{voucherId}` | the support console (ADR 0021) | `Authorization: Bearer $PURCHASE_STATE_CONSOLE_TOKEN` (distinct from the issuer's, operator's and read token, else 503). `ref` is a Stripe `pi_` or a PayPal capture id; PayPal rows share `stripe_purchase` (V23). 404 unknown |
 | `GET /api/v1/purchase-state/holder/{pi_...}` | the voucher's holder (buyer wallet) | none: the `pi_` from the signed voucher is the capability; status and amounts only, rate limited |
 
 Each purchase: `voucher_id`, `ref` (the `pi_` a delegated warrant carries), `paid_minor`, `currency`,

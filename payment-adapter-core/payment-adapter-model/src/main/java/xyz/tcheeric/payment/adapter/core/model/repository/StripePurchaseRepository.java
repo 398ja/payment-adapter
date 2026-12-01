@@ -45,6 +45,12 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
     Optional<StripePurchase> findByPaymentIntentId(String paymentIntentId);
 
     /**
+     * By the voucher a purchase was issued as, for the support console (ticket 68). Not unique in
+     * the schema, so the newest row answers.
+     */
+    Optional<StripePurchase> findFirstByVoucherIdOrderByCreatedAtDesc(String voucherId);
+
+    /**
      * One stall's most recent purchases, for its refund-state read (imani-wallet#277). Bounded: the
      * wallet shows recent sales, and an older voucher is looked up by its own reference.
      */
