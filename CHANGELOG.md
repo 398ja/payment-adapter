@@ -12,6 +12,11 @@
 
 ### Added
 
+- **Support console purchase read** (ticket 68, ADR 0021). `purchase.state.console-token`
+  (`PURCHASE_STATE_CONSOLE_TOKEN`) reads `GET /api/v1/purchase-state/ref/{ref}` and the new
+  `GET /api/v1/purchase-state/voucher/{voucherId}`, answering the existing `PurchaseState`. Unset,
+  or equal to the issuer, operator or gateway read token, refuses every console call (503).
+  Constant-time compare. PayPal capture ids resolve through `/ref`.
 - **PayPal card payments, mirroring Stripe** ([ADR 0002](docs/adr/0002-paypal-card-purchases-mirror-stripe.md)).
   A stall onboards its own PayPal seller account (`/api/v1/paypal/connect/accounts`, Partner
   Referrals) and a buyer pays it on PayPal's card form (`POST /api/v1/checkout/paypal/purchase`,
