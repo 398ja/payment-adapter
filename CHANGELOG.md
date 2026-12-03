@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-03
+
+### Performance
+
+- **Clients share one HTTP transport (backport of #350).** Each `AbstractBaseClient` built its own
+  `JdkClientHttpRequestFactory`, so every client instance opened a new `HttpClient` with its own
+  connection pool and selector thread. All clients now share one, with a 10 s connect timeout and
+  the same 30 s read timeout. On a 300-customer staging burst this cut the mint's payment-adapter
+  calls from new TCP handshakes to reused connections.
+
 ## [0.17.3] - 2026-10-05
 
 ### Fixed
