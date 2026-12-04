@@ -115,6 +115,9 @@ public interface StripePurchaseListener {
      * @param refundedAmountMinor cumulative {@code amount_refunded}, or null for a dispute
      * @param amountMinor         the charge's own amount, or the dispute's
      * @param disputed            true for {@code charge.dispute.created}
+     * @param disputeId           the dispute's {@code dp_…}, for a dispute (#353)
+     * @param disputeReason       Stripe's dispute {@code reason}, for a dispute (#353)
+     * @param evidenceDueBy       {@code evidence_details.due_by}, for a dispute (#353)
      */
     record ReversedPurchase(
             String eventId,
@@ -123,7 +126,17 @@ public interface StripePurchaseListener {
             String connectedAccountId,
             Long refundedAmountMinor,
             Long amountMinor,
-            boolean disputed) {
+            boolean disputed,
+            String disputeId,
+            String disputeReason,
+            java.time.Instant evidenceDueBy) {
+
+        /** A refund, or a dispute without its details. */
+        public ReversedPurchase(String eventId, String paymentIntentId, String chargeId, String connectedAccountId,
+                Long refundedAmountMinor, Long amountMinor, boolean disputed) {
+            this(eventId, paymentIntentId, chargeId, connectedAccountId, refundedAmountMinor, amountMinor, disputed,
+                    null, null, null);
+        }
     }
 
     /**

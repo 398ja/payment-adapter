@@ -56,6 +56,13 @@
             <artifactId>payment-adapter-stripe-webhook</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- #353: the dispute evidence pack, read end to end; not component-scanned -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>payment-adapter-stripe-connect</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
 
         <!-- Spring Boot Web + Test -->
         <dependency>

@@ -52,6 +52,28 @@ class RecordingPurchaseReversalTest {
         return new ReversedPurchase("evt_r" + cumulative, "pi_1", "ch_1", "acct_1", cumulative, 500L, false);
     }
 
+    // #353: a dispute keeps its id, reason and deadline for the evidence pack; a later bare event keeps them.
+    @Test
+    void aDisputeRecordsItsReasonAndDeadline() {
+        java.time.Instant due = java.time.Instant.parse("2026-12-12T23:59:59Z");
+        listener.onPurchaseReversed(new ReversedPurchase("evt_d", "pi_1", "ch_1", "acct_1", null, 500L, true,
+                "dp_1", "fraudulent", due));
+        listener.onPurchaseReversed(new ReversedPurchase("evt_d2", "pi_1", "ch_1", "acct_1", null, 500L, true));
+
+        assertTrue(row.isDisputed());
+        assertEquals("dp_1", row.getDisputeId());
+        assertEquals("fraudulent", row.getDisputeReason());
+        assertEquals(due, row.getDisputeEvidenceDueBy());
+    }
+
+    // A refund never writes dispute details.
+    @Test
+    void aRefundWritesNoDisputeDetails() {
+        listener.onPurchaseReversed(refund(500));
+        assertNull(row.getDisputeReason());
+        assertNull(row.getDisputeEvidenceDueBy());
+    }
+
     @Test
     void aRefundBeforeIssueMakesTheRowRefunded() {
         // S12: a refunded payment must never be minted. OWED -> REFUNDED, which no claim matches.

@@ -373,6 +373,18 @@ public class StripePurchase {
         LOST
     }
 
+    /** Stripe's dispute id ({@code dp_…}) of the latest dispute (V31, #353). */
+    @Column(name = "dispute_id", length = 255)
+    private String disputeId;
+
+    /** Stripe's dispute {@code reason}, e.g. {@code fraudulent} (V31, #353). Orders the evidence pack. */
+    @Column(name = "dispute_reason", length = 64)
+    private String disputeReason;
+
+    /** {@code evidence_details.due_by}: the stall's deadline to answer the dispute (V31, #353). */
+    @Column(name = "dispute_evidence_due_by")
+    private Instant disputeEvidenceDueBy;
+
     /** When the latest refund or dispute was recorded. */
     @Column(name = "reversed_at")
     private Instant reversedAt;

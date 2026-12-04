@@ -1,0 +1,67 @@
+package xyz.tcheeric.payment.adapter.stripe.connect;
+
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
+import xyz.tcheeric.payment.adapter.stripe.connect.config.StripeConnectProperties;
+import xyz.tcheeric.payment.adapter.stripe.connect.model.DisputeEvidencePack;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** payment-adapter#353: the evidence endpoint's guards and its two forms. */
+class DisputeEvidenceControllerTest {
+
+    private static final String STALL = "a".repeat(64);
+    private final DisputeEvidenceService service = mock(DisputeEvidenceService.class);
+    private final StripeConnectProperties props = new StripeConnectProperties();
+    private DisputeEvidenceController controller;
+
+    @BeforeEach
+    void setUp() {
+        props.setEnabled(true);
+        controller = new DisputeEvidenceController(service, props);
+    }
+
+    @Test
+    void aMalformedPubkeyIsABadRequestAndNeverReadsAnything() {
+        assertThatThrownBy(() -> controller.pack("A".repeat(64), "pi_1"))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
+        verify(service, never()).prepare(anyString(), anyString());
+    }
+
+    @Test
+    void anotherStallsPurchaseIsNotFound() {
+        when(service.prepare(STALL, "pi_1")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> controller.pack(STALL, "pi_1"))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+    }
+
+    @Test
+    void answersTheTextBlockAsADownload() {
+        DisputeEvidencePack pack = new DisputeEvidencePack("pi_1", "dp_1", "fraudulent", "open", null, false,
+                List.of(), "Dispute evidence for pi_1\n", List.of());
+        when(service.prepare(STALL, "pi_1")).thenReturn(Optional.of(pack));
+
+        ResponseEntity<String> text = controller.text(STALL, "pi_1");
+
+        assertThat(text.getBody()).isEqualTo("Dispute evidence for pi_1\n");
+        assertThat(text.getHeaders().getFirst("Content-Disposition")).contains("dispute-evidence-pi_1.txt");
+        assertThat(controller.pack(STALL, "pi_1")).isSameAs(pack);
+    }
+
+    @Test
+    void isRefusedWhenConnectIsOff() {
+        props.setEnabled(false);
+        assertThatThrownBy(() -> controller.pack(STALL, "pi_1")).isInstanceOf(RuntimeException.class);
+        verify(service, never()).prepare(anyString(), anyString());
+    }
+}

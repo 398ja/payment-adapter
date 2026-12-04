@@ -346,6 +346,16 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         if (reversal.disputed()) {
             row.setDisputed(true);
             row.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
+            // #353: what the stall needs to answer in time. Kept when a later event lacks them.
+            if (reversal.disputeId() != null) {
+                row.setDisputeId(reversal.disputeId());
+            }
+            if (reversal.disputeReason() != null) {
+                row.setDisputeReason(org.apache.commons.lang3.StringUtils.left(reversal.disputeReason(), 64));
+            }
+            if (reversal.evidenceDueBy() != null) {
+                row.setDisputeEvidenceDueBy(reversal.evidenceDueBy());
+            }
         } else {
             // Stripe's amount_refunded is cumulative, so the larger figure is the truth whatever
             // order the events arrive in, and a redelivery changes nothing.

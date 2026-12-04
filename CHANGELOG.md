@@ -12,6 +12,15 @@
 
 ### Added
 
+- **Dispute evidence pack for stalls** (#353). `GET /api/v1/stripe/connect/accounts/{pk}/payments/{pi}/dispute-evidence`
+  (JSON) and `.../dispute-evidence.txt` (plain text, as a download) answer the stall's evidence for a disputed
+  card purchase, one section per Stripe evidence field (`receipt`, `access_activity_log`, `product_description`,
+  `service_date`, `refund_policy`, `customer_email_address`, `uncategorized_text`), ordered by the dispute
+  reason (`fraudulent`: 3D Secure first; `product_not_received`: delivery and use first; otherwise the product
+  and amount first), with the deadline and a list of what it cannot include. Only the owning stall's purchase
+  answers; anything else is 404. `charge.dispute.created` now records the dispute id, reason and
+  `evidence_details.due_by`, and `charge.succeeded` the card brand and last four (V31). Read-only: the stall
+  submits in its own Stripe dashboard.
 - **PayPal instalment plans, mirroring Stripe's** ([ADR 0003](docs/adr/0003-paypal-instalment-plans.md)).
   `POST /api/v1/checkout/paypal/plan` (Stripe's plan body, refusals, codes and response) creates a product,
   billing plan (`total_cycles` = the fixed term) and subscription on the stall's own PayPal account and returns

@@ -212,6 +212,14 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
                     .threeDSecureResult(optionalText(threeDSecure(eventObject).path("result")))
                     .threeDSecureVersion(optionalText(threeDSecure(eventObject).path("version")))
                     .authenticationFlow(optionalText(threeDSecure(eventObject).path("authentication_flow")))
+                    .cardBrand(optionalText(eventObject.path("payment_method_details").path("card").path("brand")))
+                    .cardLast4(optionalText(eventObject.path("payment_method_details").path("card").path("last4")))
+                    .disputeId(isDispute(root.path("type").asText()) ? optionalText(eventObject.path("id")) : null)
+                    .disputeReason(isDispute(root.path("type").asText()) ? optionalText(eventObject.path("reason")) : null)
+                    .disputeEvidenceDueBy(isDispute(root.path("type").asText())
+                            && eventObject.path("evidence_details").path("due_by").canConvertToLong()
+                            && eventObject.path("evidence_details").path("due_by").asLong() > 0
+                            ? Instant.ofEpochSecond(eventObject.path("evidence_details").path("due_by").asLong()) : null)
                     .build();
         } catch (IOException e) {
             throw new WebhookParseException("Failed to parse Stripe webhook payload", e);
@@ -481,6 +489,8 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
                     row.setThreeDSecureResult(StringUtils.abbreviate(payload.getThreeDSecureResult(), 32));
                     row.setThreeDSecureVersion(StringUtils.abbreviate(payload.getThreeDSecureVersion(), 16));
                     row.setAuthenticationFlow(StringUtils.abbreviate(payload.getAuthenticationFlow(), 16));
+                    row.setCardBrand(StringUtils.left(payload.getCardBrand(), 32));
+                    row.setCardLast4(StringUtils.left(payload.getCardLast4(), 4));
                     row.setLivemode(payload.isLivemode());
                     row.setRecordedAt(Instant.now());
                     chargeAuthentications.save(row);
@@ -828,7 +838,10 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
                         disputed || payload.getRefundedAmountMinor() == null
                                 ? null : payload.getRefundedAmountMinor().longValue(),
                         payload.getAmountTotal() == null ? null : payload.getAmountTotal().longValue(),
-                        disputed));
+                        disputed,
+                        payload.getDisputeId(),
+                        payload.getDisputeReason(),
+                        payload.getDisputeEvidenceDueBy()));
             } catch (Exception e) {
                 throw new WebhookProcessingException(
                         "Purchase listener could not record " + payload.getEventType() + " " + payload.getEventId(), e);
@@ -1004,8 +1017,10 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
 
     private String resolveChargeId(String eventType, JsonNode eventObject) {
         return switch (eventType) {
-            case "charge.refunded", "charge.dispute.created", "charge.dispute.closed", "charge.succeeded" ->
-                    optionalText(eventObject.path("id"));
+            case "charge.refunded", "charge.succeeded" -> optionalText(eventObject.path("id"));
+            // A dispute is its own object (dp_...): its id is not the charge's, and would overwrite the
+            // recorded charge id and miss the by-charge look-up (found by #353).
+            case "charge.dispute.created", "charge.dispute.closed" -> optionalText(eventObject.path("charge"));
             // An early fraud warning is its own object (issfr_...); the charge it warns about is a field.
             case "radar.early_fraud_warning.created" -> optionalText(eventObject.path("charge"));
             default -> optionalText(eventObject.path("latest_charge"));
@@ -1013,6 +1028,10 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
     }
 
     /** A charge's {@code payment_method_details.card.three_d_secure}; missing on anything else. */
+    private static boolean isDispute(String type) {
+        return type != null && type.startsWith("charge.dispute.");
+    }
+
     private static JsonNode threeDSecure(JsonNode eventObject) {
         return eventObject.path("payment_method_details").path("card").path("three_d_secure");
     }

@@ -31,6 +31,16 @@ public class StripeConnectConfig {
                 accounts, purchases, stripeConnectClient);
     }
 
+    @Bean
+    xyz.tcheeric.payment.adapter.stripe.connect.DisputeEvidenceService disputeEvidenceService(
+            xyz.tcheeric.payment.adapter.core.model.repository.ConnectedStripeAccountRepository accounts,
+            xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseRepository purchases,
+            org.springframework.beans.factory.ObjectProvider<
+                    xyz.tcheeric.payment.adapter.core.model.repository.StripeChargeAuthenticationRepository> authentications) {
+        return new xyz.tcheeric.payment.adapter.stripe.connect.DisputeEvidenceService(accounts, purchases,
+                authentications.getIfAvailable(), java.time.Clock.systemUTC());
+    }
+
     /**
      * Connect without the gateway is a stall that can be paid and cannot take
      * money. Refuse to start rather than ship it.

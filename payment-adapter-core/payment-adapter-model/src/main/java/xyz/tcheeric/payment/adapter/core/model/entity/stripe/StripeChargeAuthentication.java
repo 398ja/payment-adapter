@@ -46,6 +46,14 @@ public class StripeChargeAuthentication {
     @Column(name = "authentication_flow", length = 16)
     private String authenticationFlow;
 
+    /** {@code payment_method_details.card.brand}, e.g. {@code visa} (V31, #353). */
+    @Column(name = "card_brand", length = 32)
+    private String cardBrand;
+
+    /** The card's last four digits (V31, #353). */
+    @Column(name = "card_last4", length = 4)
+    private String cardLast4;
+
     @Column(name = "livemode", nullable = false)
     private boolean livemode;
 
