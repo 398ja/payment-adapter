@@ -45,4 +45,20 @@ public interface StripeConnectClient {
      *         Stripe could not be asked
      */
     java.util.Optional<PaymentIntentSnapshot> retrievePaymentIntent(String stripeAccountId, String paymentIntentId);
+
+    /**
+     * payment-adapter#353: stage evidence on a connected account's dispute without submitting it
+     * ({@code submit=false}); the stall reviews and submits in its own dashboard. Only fields the
+     * dispute's evidence does not already hold are written, so nothing the stall typed is overwritten.
+     *
+     * @param evidence Stripe evidence text field name to text
+     * @return the field names written
+     * @throws xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException
+     *         {@code DISPUTE_NOT_OPEN} when the dispute no longer takes evidence, or when Stripe
+     *         could not be asked
+     */
+    default java.util.List<String> prefillDisputeEvidence(String stripeAccountId, String disputeId,
+            java.util.Map<String, String> evidence) {
+        throw new UnsupportedOperationException("dispute evidence prefill is not supported by this client");
+    }
 }

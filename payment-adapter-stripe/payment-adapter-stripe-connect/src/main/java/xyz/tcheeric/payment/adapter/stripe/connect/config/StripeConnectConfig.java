@@ -36,9 +36,10 @@ public class StripeConnectConfig {
             xyz.tcheeric.payment.adapter.core.model.repository.ConnectedStripeAccountRepository accounts,
             xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseRepository purchases,
             org.springframework.beans.factory.ObjectProvider<
-                    xyz.tcheeric.payment.adapter.core.model.repository.StripeChargeAuthenticationRepository> authentications) {
+                    xyz.tcheeric.payment.adapter.core.model.repository.StripeChargeAuthenticationRepository> authentications,
+            StripeConnectClient stripeConnectClient) {
         return new xyz.tcheeric.payment.adapter.stripe.connect.DisputeEvidenceService(accounts, purchases,
-                authentications.getIfAvailable(), java.time.Clock.systemUTC());
+                authentications.getIfAvailable(), java.time.Clock.systemUTC(), stripeConnectClient);
     }
 
     /**

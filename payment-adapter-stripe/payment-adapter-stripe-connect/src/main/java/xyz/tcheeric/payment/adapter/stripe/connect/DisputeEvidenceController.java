@@ -45,13 +45,28 @@ public class DisputeEvidenceController {
                 .body(pack.plainText());
     }
 
-    private DisputeEvidencePack find(String merchantPubkey, String reference) {
+    /** #353 flow step 5: stage the pack on the stall's dispute, unsubmitted. */
+    @org.springframework.web.bind.annotation.PostMapping(
+            value = "/accounts/{merchantPubkey}/payments/{reference}/dispute-evidence/prefill",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public DisputeEvidenceService.PrefillResult prefill(@PathVariable String merchantPubkey,
+            @PathVariable String reference) {
+        guard(merchantPubkey);
+        return evidence.prefill(merchantPubkey, reference)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no such purchase for this stall"));
+    }
+
+    private void guard(String merchantPubkey) {
         if (!connectProperties.isEnabled()) {
             throw StripeConnectException.connectDisabled();
         }
         if (merchantPubkey == null || !merchantPubkey.matches("[0-9a-f]{64}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "merchant pubkey must be 64 lowercase hex");
         }
+    }
+
+    private DisputeEvidencePack find(String merchantPubkey, String reference) {
+        guard(merchantPubkey);
         return evidence.prepare(merchantPubkey, reference)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no such purchase for this stall"));
     }

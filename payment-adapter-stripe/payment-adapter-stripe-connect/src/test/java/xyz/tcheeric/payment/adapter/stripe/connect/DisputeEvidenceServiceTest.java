@@ -92,14 +92,32 @@ class DisputeEvidenceServiceTest {
 
         DisputeEvidencePack pack = service.prepare(STALL, PI).orElseThrow();
 
-        assertThat(fields(pack)).startsWith("receipt", "access_activity_log", "customer_email_address");
-        assertThat(text(pack, "receipt")).contains("visa ending 3184", "3D Secure 2.2.0 (challenge)",
+        assertThat(fields(pack)).startsWith("uncategorized_text", "access_activity_log", "customer_email_address");
+        assertThat(text(pack, "uncategorized_text")).contains("visa ending 3184", "3D Secure 2.2.0 (challenge)",
                 "liability to the card issuer", "GBP 25.00");
         assertThat(text(pack, "access_activity_log")).contains("bbbbbbbb…bbbb").doesNotContain("b".repeat(20));
         assertThat(pack.reason()).isEqualTo("fraudulent");
         assertThat(pack.disputeId()).isEqualTo("dp_1");
         assertThat(pack.overdue()).isFalse();
-        assertThat(pack.plainText()).contains("Respond in your Stripe dashboard by 10 Dec 2026", "## Payment and card");
+        assertThat(pack.plainText()).contains("Respond in your Stripe dashboard by 10 Dec 2026", "## Payment, card");
+        // Only Stripe TEXT evidence fields: receipt and refund_policy are file uploads.
+        assertThat(fields(pack)).doesNotContain("receipt", "refund_policy");
+    }
+
+    // The issue time stamped at discharge is the delivery proof.
+    @Test
+    void showsWhenTheVoucherWasIssued() {
+        StripePurchase fresh = new StripePurchase();
+        fresh.setVoucherId("v-9");
+        assertThat(fresh.getVoucherIssuedAt()).isNotNull();
+        Instant first = fresh.getVoucherIssuedAt();
+        fresh.setVoucherId("v-10");
+        assertThat(fresh.getVoucherIssuedAt()).isEqualTo(first);
+
+        row.setVoucherIssuedAt(Instant.parse("2026-11-01T10:02:00Z"));
+        DisputeEvidencePack pack = service.prepare(STALL, PI).orElseThrow();
+        assertThat(text(pack, "access_activity_log")).contains("issued on 1 Nov 2026, 10:02 UTC");
+        assertThat(text(pack, "uncategorized_text")).contains("1 Nov 2026, 10:02 UTC: voucher v-123 issued");
     }
 
     // product_not_received: delivery and use first.
@@ -123,7 +141,7 @@ class DisputeEvidenceServiceTest {
         for (String reason : new String[] {"product_unacceptable", "unrecognized", "general", null}) {
             row.setDisputeReason(reason);
             DisputeEvidencePack pack = service.prepare(STALL, PI).orElseThrow();
-            assertThat(fields(pack)).startsWith("product_description", "receipt", "refund_policy");
+            assertThat(fields(pack)).startsWith("product_description", "uncategorized_text", "refund_policy_disclosure");
             assertThat(text(pack, "product_description")).contains("The value issued equals the amount paid: GBP 25.00");
         }
     }
@@ -155,7 +173,7 @@ class DisputeEvidenceServiceTest {
         a.setChargeId("ch_1");
         when(authentications.findById(PI)).thenReturn(Optional.of(a));
 
-        assertThat(text(service.prepare(STALL, PI).orElseThrow(), "receipt"))
+        assertThat(text(service.prepare(STALL, PI).orElseThrow(), "uncategorized_text"))
                 .contains("3D Secure did not run").doesNotContain("liability");
     }
 

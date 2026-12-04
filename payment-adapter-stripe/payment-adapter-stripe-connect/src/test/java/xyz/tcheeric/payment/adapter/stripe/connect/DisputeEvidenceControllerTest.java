@@ -59,6 +59,17 @@ class DisputeEvidenceControllerTest {
     }
 
     @Test
+    void prefillAnswersWhatWasStagedAnd404sForAnotherStall() {
+        var staged = new DisputeEvidenceService.PrefillResult("dp_1", List.of("uncategorized_text"), List.of());
+        when(service.prefill(STALL, "pi_1")).thenReturn(Optional.of(staged));
+        when(service.prefill(STALL, "pi_2")).thenReturn(Optional.empty());
+
+        assertThat(controller.prefill(STALL, "pi_1")).isSameAs(staged);
+        assertThatThrownBy(() -> controller.prefill(STALL, "pi_2")).hasMessageContaining("404");
+        assertThatThrownBy(() -> controller.prefill("nope", "pi_1")).hasMessageContaining("400");
+    }
+
+    @Test
     void isRefusedWhenConnectIsOff() {
         props.setEnabled(false);
         assertThatThrownBy(() -> controller.pack(STALL, "pi_1")).isInstanceOf(RuntimeException.class);

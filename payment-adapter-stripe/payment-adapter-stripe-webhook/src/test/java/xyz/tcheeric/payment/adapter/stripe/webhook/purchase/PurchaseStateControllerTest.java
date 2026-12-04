@@ -122,6 +122,44 @@ class PurchaseStateControllerTest {
         assertFalse(json.contains("acct_") || json.contains("example.invalid"), json);
     }
 
+    // #353: an open dispute tells the stall's wallet the reason and the deadline, for the in-app alert.
+    @Test
+    @SuppressWarnings("unchecked")
+    void aStallSeesItsOpenDisputesDeadline() throws Exception {
+        StripePurchase open = purchase(1000, null, true);
+        open.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
+        open.setDisputeReason("fraudulent");
+        open.setDisputeEvidenceDueBy(Instant.ofEpochSecond(NOW + 86400));
+        StripePurchase won = purchase(1000, null, false);
+        won.setDisputeStatus(StripePurchase.DisputeStatus.WON);
+        won.setDisputeReason("fraudulent");
+        won.setDisputeEvidenceDueBy(Instant.ofEpochSecond(NOW - 86400));
+        when(purchases.findTop200ByStallPubkeyOrderByCreatedAtDesc(stall)).thenReturn(List.of(open, won));
+
+        List<PurchaseStateController.PurchaseState> s = (List<PurchaseStateController.PurchaseState>)
+                controller.byStall(stall, nip98(STALL_SK, stallUrl(), "GET", NOW)).getBody();
+
+        assertEquals("fraudulent", s.get(0).dispute_reason());
+        assertEquals(Instant.ofEpochSecond(NOW + 86400), s.get(0).dispute_due_by());
+        // A closed dispute has nothing left to answer: no alert.
+        assertEquals(null, s.get(1).dispute_reason());
+        assertEquals(null, s.get(1).dispute_due_by());
+    }
+
+    // #353: the holder never sees the dispute's reason or deadline.
+    @Test
+    void aHolderNeverSeesDisputeDetail() throws Exception {
+        StripePurchase open = purchase(1000, null, true);
+        open.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
+        open.setDisputeReason("fraudulent");
+        open.setDisputeEvidenceDueBy(Instant.ofEpochSecond(NOW + 86400));
+        when(purchases.findByPaymentIntentId("pi_3Abc")).thenReturn(java.util.Optional.of(open));
+
+        String json = MAPPER.findAndRegisterModules().writeValueAsString(controller.forHolder("pi_3Abc", null).getBody());
+
+        assertFalse(json.contains("fraudulent") || json.contains("due_by"), json);
+    }
+
     @Test
     void anotherKeyIsRefusedEvenWithAValidProof() throws Exception {
         ResponseEntity<?> r = controller.byStall(stall, nip98(OTHER_SK, stallUrl(), "GET", NOW));
@@ -348,7 +386,7 @@ class PurchaseStateControllerTest {
         when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc("8027e345")).thenReturn(Optional.of(p));
         java.util.Set<String> expected = java.util.Set.of("voucher_id", "ref", "paid_minor", "currency",
                 "refunded_amount_minor", "disputed", "dispute_status", "reversed_at", "backed_minor", "status",
-                "created_at", "at_risk");
+                "created_at", "at_risk", "dispute_reason", "dispute_due_by");
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
         for (ResponseEntity<?> r : List.of(controller.byRef("pi_3Abc", "Bearer " + CONSOLE),

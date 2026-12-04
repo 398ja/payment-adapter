@@ -12,6 +12,11 @@
 
 ### Added
 
+- **Dispute evidence prefill** (#353). `POST .../dispute-evidence/prefill` writes the pack into the blank
+  TEXT evidence fields of the stall's own open Stripe dispute with `submit=false`, so the stall reviews and submits
+  in Stripe. 409 `DISPUTE_NOT_OPEN` when the dispute is closed or overdue. Purchase state now carries
+  `dispute_reason`/`dispute_due_by` to the stall (never the holder) while a dispute is open, and the pack records
+  when the voucher was issued (`voucher_issued_at`, V31).
 - **Dispute evidence pack for stalls** (#353). `GET /api/v1/stripe/connect/accounts/{pk}/payments/{pi}/dispute-evidence`
   (JSON) and `.../dispute-evidence.txt` (plain text, as a download) answer the stall's evidence for a disputed
   card purchase, one section per Stripe evidence field (`receipt`, `access_activity_log`, `product_description`,

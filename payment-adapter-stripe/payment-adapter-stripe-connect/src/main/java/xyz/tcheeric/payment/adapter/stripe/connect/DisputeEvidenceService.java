@@ -40,13 +40,61 @@ public class DisputeEvidenceService {
     private final StripePurchaseRepository purchases;
     private final StripeChargeAuthenticationRepository authentications;
     private final Clock clock;
+    private final StripeConnectClient stripe;
 
     public DisputeEvidenceService(ConnectedStripeAccountRepository accounts, StripePurchaseRepository purchases,
             StripeChargeAuthenticationRepository authentications, Clock clock) {
+        this(accounts, purchases, authentications, clock, null);
+    }
+
+    public DisputeEvidenceService(ConnectedStripeAccountRepository accounts, StripePurchaseRepository purchases,
+            StripeChargeAuthenticationRepository authentications, Clock clock, StripeConnectClient stripe) {
         this.accounts = accounts;
         this.purchases = purchases;
         this.authentications = authentications;
         this.clock = clock;
+        this.stripe = stripe;
+    }
+
+    /** What a prefill staged on the dispute, and what it left because Stripe already held text there. */
+    public record PrefillResult(
+            @com.fasterxml.jackson.annotation.JsonProperty("dispute_id") String disputeId,
+            @com.fasterxml.jackson.annotation.JsonProperty("filled") List<String> filled,
+            @com.fasterxml.jackson.annotation.JsonProperty("kept") List<String> kept) {
+    }
+
+    /**
+     * #353, flow step 5: stage the pack on the stall's own dispute ({@code disputes.update} on its
+     * account, {@code submit=false}). The stall still reviews and submits in its Stripe dashboard.
+     * Never overwrites evidence the dispute already holds.
+     *
+     * @return empty when the purchase is not this stall's (the caller answers 404)
+     * @throws xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException
+     *         {@code DISPUTE_NOT_OPEN} (409) when there is no open dispute, or it is past its deadline
+     */
+    public Optional<PrefillResult> prefill(String merchantPubkey, String reference) {
+        Optional<DisputeEvidencePack> found = prepare(merchantPubkey, reference);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        DisputeEvidencePack pack = found.get();
+        if (pack.disputeId() == null || !"open".equals(pack.disputeStatus())) {
+            throw xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.disputeNotOpen(
+                    "There is no open dispute on this payment to send evidence to.");
+        }
+        if (pack.overdue()) {
+            throw xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.disputeNotOpen(
+                    "The deadline to respond to this dispute has passed.");
+        }
+        if (stripe == null) {
+            throw new IllegalStateException("No Stripe client to stage evidence with");
+        }
+        String account = accounts.findByMerchantPubkey(merchantPubkey).orElseThrow().getStripeAccountId();
+        Map<String, String> fields = new java.util.LinkedHashMap<>();
+        pack.sections().forEach(s -> fields.put(s.stripeField(), s.text()));
+        List<String> filled = stripe.prefillDisputeEvidence(account, pack.disputeId(), fields);
+        List<String> kept = fields.keySet().stream().filter(f -> !filled.contains(f)).toList();
+        return Optional.of(new PrefillResult(pack.disputeId(), filled, kept));
     }
 
     /**
@@ -87,15 +135,15 @@ public class DisputeEvidenceService {
             gaps.add("The payment date is not recorded; take it from the payment in your Stripe dashboard.");
         }
 
-        text.put(Field.RECEIPT, receipt(p, auth, money, gaps));
+        String payment = receipt(p, auth, money, gaps);
         text.put(Field.ACCESS_ACTIVITY_LOG, activity(p, gaps));
 
-        text.put(Field.REFUND_POLICY, "Refunds are made when the voucher is returned unspent, so the value cannot be"
+        text.put(Field.REFUND_POLICY_DISCLOSURE, "Refunds are made when the voucher is returned unspent, so the value cannot be"
                 + " both kept and refunded."
                 + (p.getRefundedAmountMinor() != null && p.getRefundedAmountMinor() > 0
                         ? " A refund of " + money(p.getRefundedAmountMinor(), p.getCurrency()) + " has been made."
                         : " No refund is recorded for this payment."));
-        gaps.add("Attach the voucher terms the buyer saw at checkout (refund_policy_disclosure): Imani does not yet"
+        gaps.add("Attach the voucher terms the buyer saw at checkout as the refund policy file: Imani does not yet"
                 + " keep a copy of the terms in force at the time of sale.");
 
         if (p.getBuyerEmail() != null) {
@@ -105,7 +153,9 @@ public class DisputeEvidenceService {
                     + " under Imani's data retention; use the email on the payment in your Stripe dashboard.");
         }
 
-        text.put(Field.UNCATEGORIZED_TEXT, timeline(p, auth));
+        // Stripe's receipt is a file field, so the payment and its card authentication lead the free text.
+        text.put(Field.UNCATEGORIZED_TEXT, "Payment and card authentication: " + payment + "\n\nTimeline:\n"
+                + timeline(p, auth));
         gaps.add("Redemption detail at the mint (when and where the voucher was spent) is not held by the payment"
                 + " service; add it from your own records if the buyer used the voucher with you.");
 
@@ -126,13 +176,14 @@ public class DisputeEvidenceService {
     static List<Field> order(String reason) {
         String r = reason == null ? "" : reason;
         return switch (r) {
-            case "fraudulent" -> List.of(Field.RECEIPT, Field.ACCESS_ACTIVITY_LOG, Field.CUSTOMER_EMAIL_ADDRESS,
-                    Field.PRODUCT_DESCRIPTION, Field.SERVICE_DATE, Field.REFUND_POLICY, Field.UNCATEGORIZED_TEXT);
+            case "fraudulent" -> List.of(Field.UNCATEGORIZED_TEXT, Field.ACCESS_ACTIVITY_LOG,
+                    Field.CUSTOMER_EMAIL_ADDRESS, Field.PRODUCT_DESCRIPTION, Field.SERVICE_DATE,
+                    Field.REFUND_POLICY_DISCLOSURE);
             case "product_not_received" -> List.of(Field.ACCESS_ACTIVITY_LOG, Field.SERVICE_DATE,
-                    Field.PRODUCT_DESCRIPTION, Field.RECEIPT, Field.REFUND_POLICY, Field.CUSTOMER_EMAIL_ADDRESS,
-                    Field.UNCATEGORIZED_TEXT);
-            default -> List.of(Field.PRODUCT_DESCRIPTION, Field.RECEIPT, Field.REFUND_POLICY, Field.SERVICE_DATE,
-                    Field.ACCESS_ACTIVITY_LOG, Field.CUSTOMER_EMAIL_ADDRESS, Field.UNCATEGORIZED_TEXT);
+                    Field.PRODUCT_DESCRIPTION, Field.UNCATEGORIZED_TEXT, Field.REFUND_POLICY_DISCLOSURE,
+                    Field.CUSTOMER_EMAIL_ADDRESS);
+            default -> List.of(Field.PRODUCT_DESCRIPTION, Field.UNCATEGORIZED_TEXT, Field.REFUND_POLICY_DISCLOSURE,
+                    Field.SERVICE_DATE, Field.ACCESS_ACTIVITY_LOG, Field.CUSTOMER_EMAIL_ADDRESS);
         };
     }
 
@@ -169,6 +220,9 @@ public class DisputeEvidenceService {
             b.append("The voucher has not been issued.");
         } else {
             b.append("Voucher ").append(p.getVoucherId()).append(" was issued");
+            if (p.getVoucherIssuedAt() != null) {
+                b.append(" on ").append(WHEN.format(p.getVoucherIssuedAt()));
+            }
             if (p.getRecipientPubkey() != null) {
                 b.append(" to the wallet key ").append(shortKey(p.getRecipientPubkey()));
             } else if (p.getDeliveryKind() != null) {
@@ -201,7 +255,8 @@ public class DisputeEvidenceService {
             lines.add(WHEN.format(auth.getRecordedAt()) + ": card charge confirmed by Stripe");
         }
         if (p.getVoucherId() != null) {
-            lines.add("voucher " + p.getVoucherId() + " issued");
+            lines.add((p.getVoucherIssuedAt() == null ? "" : WHEN.format(p.getVoucherIssuedAt()) + ": ")
+                    + "voucher " + p.getVoucherId() + " issued");
         }
         if (p.getGiftOutcomeAt() != null && p.getGiftOutcome() != null) {
             lines.add(WHEN.format(p.getGiftOutcomeAt()) + ": " + p.getGiftOutcome().name().toLowerCase(Locale.ROOT)

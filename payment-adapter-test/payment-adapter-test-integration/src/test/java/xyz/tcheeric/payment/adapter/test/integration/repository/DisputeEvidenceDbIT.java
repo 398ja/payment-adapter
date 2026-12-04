@@ -71,7 +71,7 @@ class DisputeEvidenceDbIT extends BasePostgresIT {
         DisputeEvidenceService service = new DisputeEvidenceService(accounts, purchases, authentications,
                 Clock.fixed(now, ZoneOffset.UTC));
         DisputeEvidencePack pack = service.prepare(STALL, PI).orElseThrow();
-        assertThat(pack.sections().get(0).stripeField()).isEqualTo("receipt");
+        assertThat(pack.sections().get(0).stripeField()).isEqualTo("uncategorized_text");
         assertThat(pack.sections().get(0).text()).contains("mastercard ending 4444", "liability");
         assertThat(pack.dueBy()).isEqualTo(due);
         assertThat(pack.overdue()).isFalse();

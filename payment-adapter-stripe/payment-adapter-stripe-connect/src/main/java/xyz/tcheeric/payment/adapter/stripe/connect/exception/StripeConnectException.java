@@ -33,6 +33,14 @@ public class StripeConnectException extends RuntimeException {
         return status;
     }
 
+    /** #353: Stripe would refuse the evidence, or no dispute is recorded to send it to. */
+    public static StripeConnectException disputeNotOpen(String why) {
+        return new StripeConnectException(
+                StripeConnectExceptionCode.DISPUTE_NOT_OPEN,
+                HttpStatus.CONFLICT,
+                why);
+    }
+
     public static StripeConnectException connectDisabled() {
         return new StripeConnectException(
                 StripeConnectExceptionCode.CONNECT_DISABLED,

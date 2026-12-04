@@ -309,6 +309,21 @@ public class StripePurchase {
     @Column(name = "voucher_id")
     private String voucherId;
 
+    /** When the first voucher id was recorded: the coupon's minting, proof of delivery (V31, #353). */
+    @Column(name = "voucher_issued_at")
+    private Instant voucherIssuedAt;
+
+    /**
+     * Every discharge path records the minted coupon here, so the first one also stamps
+     * {@link #voucherIssuedAt} (#353). JPA reads the field directly, so loading a row never stamps it.
+     */
+    public void setVoucherId(String voucherId) {
+        if (this.voucherId == null && voucherId != null && !voucherId.isBlank() && voucherIssuedAt == null) {
+            this.voucherIssuedAt = Instant.now();
+        }
+        this.voucherId = voucherId;
+    }
+
     /**
      * Why this is not discharged yet, in words an operator can act on.
      *

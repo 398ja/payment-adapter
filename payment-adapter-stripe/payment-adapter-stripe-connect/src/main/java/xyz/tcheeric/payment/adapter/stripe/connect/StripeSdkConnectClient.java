@@ -208,6 +208,74 @@ public class StripeSdkConnectClient implements StripeConnectClient {
         }
     }
 
+    /** Dispute statuses that still take evidence. */
+    static final java.util.Set<String> ANSWERABLE = java.util.Set.of("needs_response", "warning_needs_response");
+
+    @Override
+    public java.util.List<String> prefillDisputeEvidence(String stripeAccountId, String disputeId,
+            java.util.Map<String, String> evidence) {
+        com.stripe.net.RequestOptions options = gatewayProperties.requestOptions()
+                .setApiKey(gatewayProperties.getSecretKey())
+                .setStripeAccount(stripeAccountId)
+                .setConnectTimeout(5_000)
+                .setReadTimeout(15_000)
+                .setMaxNetworkRetries(1)
+                .build();
+        try {
+            com.stripe.model.Dispute dispute = com.stripe.model.Dispute.retrieve(disputeId, options);
+            if (!ANSWERABLE.contains(dispute.getStatus())) {
+                throw StripeConnectException.disputeNotOpen("The dispute is " + dispute.getStatus()
+                        + " and no longer takes evidence.");
+            }
+            java.util.Map<String, Object> missing = missingEvidence(currentText(dispute.getEvidence()), evidence);
+            if (missing.isEmpty()) {
+                return java.util.List.of();
+            }
+            dispute.update(java.util.Map.of("evidence", missing, "submit", false), options);
+            return java.util.List.copyOf(missing.keySet());
+        } catch (StripeException e) {
+            logStripeFailure("prefill_dispute_evidence", e);
+            throw StripeConnectException.apiError("Failed to stage evidence on dispute " + disputeId, e);
+        }
+    }
+
+    /** The text the dispute already holds in the fields the pack fills. */
+    static java.util.Map<String, String> currentText(com.stripe.model.Dispute.Evidence e) {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        if (e == null) {
+            return out;
+        }
+        out.put("access_activity_log", e.getAccessActivityLog());
+        out.put("customer_email_address", e.getCustomerEmailAddress());
+        out.put("product_description", e.getProductDescription());
+        out.put("refund_policy_disclosure", e.getRefundPolicyDisclosure());
+        out.put("service_date", e.getServiceDate());
+        out.put("uncategorized_text", e.getUncategorizedText());
+        return out;
+    }
+
+    /**
+     * The evidence fields Stripe holds no text for yet; anything the stall already wrote is kept. A
+     * field this client cannot read back is never written, so nothing unseen is overwritten.
+     */
+    static java.util.Map<String, Object> missingEvidence(java.util.Map<String, String> current,
+            java.util.Map<String, String> wanted) {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        wanted.forEach((field, text) -> {
+            if (text == null || text.isBlank()) {
+                return;
+            }
+            if (!current.isEmpty() && !current.containsKey(field)) {
+                return;
+            }
+            String have = current.get(field);
+            if (have == null || have.isBlank()) {
+                out.put(field, text);
+            }
+        });
+        return out;
+    }
+
     /**
      * The per-call options every Stripe request here is made with.
      *

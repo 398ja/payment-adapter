@@ -86,7 +86,7 @@ class StripeDisputeEvidenceE2ETest extends BaseE2ETest {
                 Clock.systemUTC()).prepare(STALL, PI).orElseThrow();
         assertThat(pack.disputeId()).isEqualTo("dp_e2e");
         assertThat(pack.disputeStatus()).isEqualTo("open");
-        assertThat(pack.sections().get(0).stripeField()).isEqualTo("receipt");
+        assertThat(pack.sections().get(0).stripeField()).isEqualTo("uncategorized_text");
         assertThat(pack.sections().get(0).text()).contains("visa ending 0259", "3D Secure 2.2.0 (challenge)");
         assertThat(pack.plainText()).contains("Respond in your Stripe dashboard by 31 Dec 2025, 23:59 UTC");
     }

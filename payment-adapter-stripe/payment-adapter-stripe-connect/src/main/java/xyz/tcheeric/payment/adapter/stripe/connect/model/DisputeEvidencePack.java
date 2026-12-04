@@ -36,15 +36,18 @@ public record DisputeEvidencePack(
             @JsonProperty("text") String text) {
     }
 
-    /** The Stripe dispute evidence fields the pack fills. */
+    /**
+     * The Stripe dispute evidence TEXT fields the pack fills. Only text fields: Stripe's {@code receipt}
+     * and {@code refund_policy} are file uploads, so the payment goes in {@code uncategorized_text} and
+     * the policy in {@code refund_policy_disclosure}. Each name is a key {@code disputes.update} accepts.
+     */
     public enum Field {
         PRODUCT_DESCRIPTION("product_description", "What was sold"),
         SERVICE_DATE("service_date", "Date of purchase"),
-        RECEIPT("receipt", "Payment and card authentication"),
         ACCESS_ACTIVITY_LOG("access_activity_log", "Delivery and use"),
-        REFUND_POLICY("refund_policy", "Refund policy and history"),
+        REFUND_POLICY_DISCLOSURE("refund_policy_disclosure", "Refund policy and history"),
         CUSTOMER_EMAIL_ADDRESS("customer_email_address", "Buyer email"),
-        UNCATEGORIZED_TEXT("uncategorized_text", "Timeline");
+        UNCATEGORIZED_TEXT("uncategorized_text", "Payment, card authentication and timeline");
 
         private final String stripeName;
         private final String title;
