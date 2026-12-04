@@ -165,7 +165,7 @@ public class PaypalRecurringPlanService {
         if (environment != null) {
             metadata.put(StripeGatewayProperties.ENVIRONMENT_METADATA_KEY, environment);
         }
-        // The sale id fills both Stripe-named columns (V28): unique per instalment, so a replay is absorbed.
+        // The sale id fills both Stripe-named columns (V30): unique per instalment, so a replay is absorbed.
         return new PaidPurchase(eventId(sale.id()), sale.id(), sale.id(), plan.getConnectedAccountId(),
                 sale.amountMinor(), sale.currency(), metadata, livemode, RecurringPlan.PROCESSOR_PAYPAL,
                 plan.getStallPubkey());

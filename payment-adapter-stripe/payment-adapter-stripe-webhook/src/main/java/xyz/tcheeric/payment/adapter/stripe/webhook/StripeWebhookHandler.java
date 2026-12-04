@@ -25,9 +25,11 @@ import xyz.tcheeric.payment.adapter.core.model.entity.GatewayPayment;
 import xyz.tcheeric.payment.adapter.core.model.entity.GatewayQuote;
 import xyz.tcheeric.payment.adapter.core.model.entity.enums.State;
 import xyz.tcheeric.payment.adapter.core.model.entity.stripe.ProcessedStripeWebhookEvent;
+import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripeChargeAuthentication;
 import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePaymentReference;
 import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripeWebhookProcessingStatus;
 import xyz.tcheeric.payment.adapter.core.model.repository.ProcessedStripeWebhookEventRepository;
+import xyz.tcheeric.payment.adapter.core.model.repository.StripeChargeAuthenticationRepository;
 import xyz.tcheeric.payment.adapter.core.model.repository.StripePaymentReferenceRepository;
 import xyz.tcheeric.payment.adapter.stripe.webhook.service.DefaultStripeWebhookSignatureVerifier;
 import xyz.tcheeric.payment.adapter.stripe.webhook.service.StripeWebhookSignatureVerifier;
@@ -75,7 +77,8 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
         this.metrics = new PaymentMetrics(registry);
         this.metrics.preRegisterWebhooks(Source.CARD)
                 .preRegister(Source.CARD, Status.SUCCEEDED, Status.FAILED, Status.REFUNDED, Status.DISPUTED,
-                        Status.CANCELLED);
+                        Status.CANCELLED, Status.FRAUD_WARNING)
+                .preRegisterCardAuthentication();
     }
 
     /**
@@ -115,6 +118,14 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
         this.quoteClient = quoteClient;
         this.paymentClient = paymentClient;
         this.signatureVerifier = signatureVerifier;
+    }
+
+    /** Where #352's 3DS results are kept. Null outside Spring, where they are only counted. */
+    private StripeChargeAuthenticationRepository chargeAuthentications;
+
+    @Autowired(required = false)
+    public void setChargeAuthenticationRepository(StripeChargeAuthenticationRepository chargeAuthentications) {
+        this.chargeAuthentications = chargeAuthentications;
     }
 
     @Autowired(required = false)
@@ -196,6 +207,11 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
                     .connectedAccountId(optionalText(root.path("account")))
                     .metadata(readMetadata(isInvoice(root.path("type").asText())
                             ? invoiceSubscriptionMetadata(eventObject) : eventObject.path("metadata")))
+                    .fraudType(optionalText(eventObject.path("fraud_type")))
+                    .fraudActionable(eventObject.path("actionable").asBoolean(true))
+                    .threeDSecureResult(optionalText(threeDSecure(eventObject).path("result")))
+                    .threeDSecureVersion(optionalText(threeDSecure(eventObject).path("version")))
+                    .authenticationFlow(optionalText(threeDSecure(eventObject).path("authentication_flow")))
                     .build();
         } catch (IOException e) {
             throw new WebhookParseException("Failed to parse Stripe webhook payload", e);
@@ -444,6 +460,80 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
     }
 
     /**
+     * How a stall's card payment was authenticated (payment-adapter#352). Recorded per PaymentIntent,
+     * whatever the order of events: {@code charge.succeeded} routinely beats the session that creates
+     * the purchase row. A platform charge (a mint quote) is counted, not stored: no stall carries its
+     * dispute. Idempotent: the row is keyed by PaymentIntent and holds Stripe's final answer.
+     */
+    private WebhookResult handleChargeSucceeded(StripeWebhookPayload payload,
+                                                ProcessedStripeWebhookEvent eventRecord) throws WebhookProcessingException {
+        if (isPurchase(payload) && StringUtils.isNotBlank(payload.getPaymentIntentId())) {
+            if (chargeAuthentications == null) {
+                log.warn("charge.succeeded {} on account {}: no StripeChargeAuthenticationRepository, 3DS result not kept",
+                        payload.getEventId(), payload.getConnectedAccountId());
+            } else {
+                try {
+                    StripeChargeAuthentication row = chargeAuthentications.findById(payload.getPaymentIntentId())
+                            .orElseGet(StripeChargeAuthentication::new);
+                    row.setPaymentIntentId(payload.getPaymentIntentId());
+                    row.setChargeId(defaultIfBlank(payload.getChargeId(), row.getChargeId()));
+                    row.setConnectedAccountId(payload.getConnectedAccountId());
+                    row.setThreeDSecureResult(StringUtils.abbreviate(payload.getThreeDSecureResult(), 32));
+                    row.setThreeDSecureVersion(StringUtils.abbreviate(payload.getThreeDSecureVersion(), 16));
+                    row.setAuthenticationFlow(StringUtils.abbreviate(payload.getAuthenticationFlow(), 16));
+                    row.setLivemode(payload.isLivemode());
+                    row.setRecordedAt(Instant.now());
+                    chargeAuthentications.save(row);
+                } catch (RuntimeException e) {
+                    throw new WebhookProcessingException(
+                            "Could not record card authentication for " + payload.getEventId(), e);
+                }
+            }
+        }
+        markProcessed(eventRecord);
+        metrics.cardAuthentication(PaymentMetrics.CardAuthentication.fromStripe(payload.getThreeDSecureResult()));
+        return new WebhookResult(true, payload.getPaymentIntentId(), State.PAID,
+                Map.of("eventType", payload.getEventType(), "threeDSecure",
+                        StringUtils.defaultIfBlank(payload.getThreeDSecureResult(), "none")));
+    }
+
+    /**
+     * The card issuer flagged a payment as likely fraud (payment-adapter#351). On a stall's purchase
+     * the listener records it, and parks a purchase not yet minted; its voucher then verifies as
+     * {@code at_risk}. A mint quote has no voucher to hold back, so it is only counted.
+     *
+     * <p>Acknowledged when nothing is listening: a retry would not change that. Refused (non-2xx, so
+     * Stripe redelivers) only when recording failed.
+     */
+    private WebhookResult handleEarlyFraudWarning(StripeWebhookPayload payload,
+                                                  ProcessedStripeWebhookEvent eventRecord) throws WebhookProcessingException {
+        if (!isPurchase(payload)) {
+            log.warn("Early fraud warning {} on a platform charge {} (no stall); acknowledged",
+                    payload.getEventId(), payload.getChargeId());
+        } else if (purchaseListener == null) {
+            log.warn("Early fraud warning {} on account {} acknowledged: no StripePurchaseListener is configured",
+                    payload.getEventId(), payload.getConnectedAccountId());
+        } else {
+            try {
+                purchaseListener.onPurchaseFraudWarning(new StripePurchaseListener.FraudWarning(
+                        payload.getEventId(),
+                        payload.getPaymentIntentId(),
+                        payload.getChargeId(),
+                        payload.getConnectedAccountId(),
+                        payload.getFraudType(),
+                        payload.isFraudActionable()));
+            } catch (Exception e) {
+                throw new WebhookProcessingException(
+                        "Purchase listener could not record " + payload.getEventType() + " " + payload.getEventId(), e);
+            }
+        }
+        markProcessed(eventRecord);
+        metrics.record(Source.CARD, Status.FRAUD_WARNING, Reason.NONE, payload.getCurrency());
+        return new WebhookResult(true, payload.getPaymentIntentId(), State.PAID,
+                Map.of("eventType", payload.getEventType(), "purchase", isPurchase(payload)));
+    }
+
+    /**
      * Exhaustive over {@link StripePaymentEvent} (#286): a type acted on here is a type the webhook
      * subscription check asks Stripe for. Anything else is acknowledged and ignored.
      */
@@ -459,6 +549,8 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
             case CHARGE_REFUNDED -> handleChargeRefunded(payload, eventRecord);
             case CHARGE_DISPUTE_CREATED -> handleChargeDisputed(payload, eventRecord);
             case CHARGE_DISPUTE_CLOSED -> handleDisputeClosed(payload, eventRecord);
+            case CHARGE_SUCCEEDED -> handleChargeSucceeded(payload, eventRecord);
+            case RADAR_EARLY_FRAUD_WARNING_CREATED -> handleEarlyFraudWarning(payload, eventRecord);
             // Not acted on, but the card's unhappy endings belong in the count.
             case CHECKOUT_SESSION_ASYNC_PAYMENT_FAILED, PAYMENT_INTENT_PAYMENT_FAILED -> {
                 recordFailed(payload, failureReason(payload));
@@ -912,9 +1004,17 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
 
     private String resolveChargeId(String eventType, JsonNode eventObject) {
         return switch (eventType) {
-            case "charge.refunded", "charge.dispute.created", "charge.dispute.closed" -> optionalText(eventObject.path("id"));
+            case "charge.refunded", "charge.dispute.created", "charge.dispute.closed", "charge.succeeded" ->
+                    optionalText(eventObject.path("id"));
+            // An early fraud warning is its own object (issfr_...); the charge it warns about is a field.
+            case "radar.early_fraud_warning.created" -> optionalText(eventObject.path("charge"));
             default -> optionalText(eventObject.path("latest_charge"));
         };
+    }
+
+    /** A charge's {@code payment_method_details.card.three_d_secure}; missing on anything else. */
+    private static JsonNode threeDSecure(JsonNode eventObject) {
+        return eventObject.path("payment_method_details").path("card").path("three_d_secure");
     }
 
     private Integer resolveAmount(JsonNode eventObject) {

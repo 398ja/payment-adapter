@@ -63,7 +63,7 @@ public class RecurringPlan {
     private UUID id;
 
     /**
-     * Who moves the money: {@code stripe} or {@code paypal} (V28). The other columns keep their Stripe names; for
+     * Who moves the money: {@code stripe} or {@code paypal} (V30). The other columns keep their Stripe names; for
      * PayPal {@code connectedAccountId} is the seller's merchant id and {@code subscriptionId} PayPal's subscription.
      */
     @Column(name = "processor", nullable = false, length = 16)

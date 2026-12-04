@@ -10,6 +10,7 @@ import xyz.tcheeric.payment.adapter.core.model.repository.ConnectedStripeAccount
 import xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseRepository;
 import xyz.tcheeric.payment.adapter.stripe.connect.model.PaymentReferenceVerification;
 
+import static xyz.tcheeric.payment.adapter.stripe.connect.model.PaymentReferenceVerification.AT_RISK;
 import static xyz.tcheeric.payment.adapter.stripe.connect.model.PaymentReferenceVerification.DISPUTED;
 import static xyz.tcheeric.payment.adapter.stripe.connect.model.PaymentReferenceVerification.MISMATCH;
 import static xyz.tcheeric.payment.adapter.stripe.connect.model.PaymentReferenceVerification.NOT_CONNECTED;
@@ -42,7 +43,8 @@ import static xyz.tcheeric.payment.adapter.stripe.connect.model.PaymentReference
  * recorded after a {@code verified} answer shows up on the next ask.
  *
  * <p>Precedence: {@code not_found}, {@code not_succeeded} and {@code mismatch} first, then
- * {@code disputed}, then {@code refunded}, then {@code verified}.
+ * {@code disputed}, then {@code refunded}, then {@code at_risk} (an open early fraud warning,
+ * payment-adapter#351), then {@code verified}.
  */
 public class PaymentReferenceVerifier {
 
@@ -52,6 +54,8 @@ public class PaymentReferenceVerifier {
     private final ConnectedStripeAccountRepository accounts;
     private final StripePurchaseRepository purchases;
     private final StripeConnectClient stripe;
+    /** Ages a fraud warning against the dispute window; replaced in tests. */
+    private java.time.Clock clock = java.time.Clock.systemUTC();
     /** acct|pi to Stripe's answer; empty means "not on this account". Only stable answers. */
     private final Map<String, Optional<PaymentIntentSnapshot>> stripeCache = new ConcurrentHashMap<>();
 
@@ -61,6 +65,11 @@ public class PaymentReferenceVerifier {
         this.accounts = accounts;
         this.purchases = purchases;
         this.stripe = stripe;
+    }
+
+    PaymentReferenceVerifier withClock(java.time.Clock clock) {
+        this.clock = clock;
+        return this;
     }
 
     /**
@@ -135,6 +144,10 @@ public class PaymentReferenceVerifier {
         if (refunded(purchase) != null) {
             return new PaymentReferenceVerification(REFUNDED, reference, intent.amount(), currency,
                     intent.livemode(), refunded(purchase), "the payment was refunded on Stripe");
+        }
+        if (purchase.hasOpenFraudWarning(clock.instant())) {
+            return new PaymentReferenceVerification(AT_RISK, reference, intent.amount(), currency,
+                    intent.livemode(), null, "the card issuer flagged this payment as likely fraud");
         }
         return new PaymentReferenceVerification(VERIFIED, reference, intent.amount(), currency,
                 intent.livemode(), null, null);

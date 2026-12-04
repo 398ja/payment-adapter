@@ -38,7 +38,16 @@ import xyz.tcheeric.payment.adapter.stripe.webhook.gifting.Nip98Verifier;
  *       {@code GET /ref/{pi}} with {@code Authorization: Bearer <purchase.state.read-token>}. A
  *       separate, read-only credential. Unset, or equal to the issuer's or operator's token, refuses
  *       every call (503): a gateway must never end up holding the issuer's power.</li>
+ *   <li><b>The support console</b> (ADR 0021, ticket 68): {@code GET /ref/{ref}} and
+ *       {@code GET /voucher/{voucherId}} with {@code Authorization: Bearer
+ *       <purchase.state.console-token>}. Unset, or equal to the issuer's, operator's or read token,
+ *       refuses every console call (503), so the console never shares a credential with a writer
+ *       or with the gateway.</li>
  * </ul>
+ *
+ * <p>PayPal purchases live in {@code stripe_purchase} too (V23, {@code processor = 'paypal'}) with
+ * the capture id in {@code payment_intent_id}, so a capture id resolves through {@code /ref} and its
+ * voucher id is that row's {@code voucher_id}, as for Stripe.
  */
 @Slf4j
 @RestController
@@ -47,11 +56,15 @@ public class PurchaseStateController {
 
     public static final String PREFIX = "/api/v1/purchase-state";
     private static final Pattern HEX64 = Pattern.compile("^[0-9a-f]{64}$");
+    private static final Pattern UUID_SHAPE = Pattern.compile(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    private static final Pattern VOUCHER_TOKEN_SHAPE = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
 
     private final StripePurchaseRepository purchases;
     private final Nip98Verifier nip98;
     private final List<String> publicOrigins;
     private final byte[] readToken;
+    private final byte[] consoleToken;
     private final xyz.tcheeric.payment.adapter.stripe.webhook.gifting.RateLimiter holderLimit =
             new xyz.tcheeric.payment.adapter.stripe.webhook.gifting.RateLimiter(30, 0.5, java.time.Clock.systemUTC());
 
@@ -60,18 +73,40 @@ public class PurchaseStateController {
             @org.springframework.beans.factory.annotation.Value("${purchase.state.public-origins:}") List<String> publicOrigins,
             @org.springframework.beans.factory.annotation.Value("${purchase.state.read-token:}") String readToken,
             @org.springframework.beans.factory.annotation.Value("${purchase.api.token:}") String issuerToken,
-            @org.springframework.beans.factory.annotation.Value("${purchase.operator.token:}") String operatorToken) {
-        this(purchases, new Nip98Verifier(), publicOrigins, readToken, issuerToken, operatorToken);
+            @org.springframework.beans.factory.annotation.Value("${purchase.operator.token:}") String operatorToken,
+            @org.springframework.beans.factory.annotation.Value("${purchase.state.console-token:}") String consoleToken) {
+        this(purchases, new Nip98Verifier(), publicOrigins, new Credentials(readToken, consoleToken, issuerToken,
+                operatorToken));
     }
 
     public PurchaseStateController(StripePurchaseRepository purchases, Nip98Verifier nip98,
-            List<String> publicOrigins, String readToken, String issuerToken, String operatorToken) {
+            List<String> publicOrigins, Credentials credentials) {
         this.purchases = purchases;
         this.nip98 = nip98;
         this.publicOrigins = publicOrigins == null ? List.of()
                 : publicOrigins.stream().map(String::trim).filter(o -> !o.isEmpty())
                         .map(o -> o.replaceAll("/+$", "")).toList();
-        this.readToken = usableReadToken(readToken, issuerToken, operatorToken);
+        this.readToken = usableReadToken(credentials.read(), credentials.issuer(), credentials.operator());
+        this.consoleToken = usableConsoleToken(credentials);
+    }
+
+    /** The tokens this controller accepts, and the writers' tokens neither may equal. */
+    public record Credentials(String read, String console, String issuer, String operator) {
+    }
+
+    private static byte[] usableConsoleToken(Credentials c) {
+        String console = c.console();
+        if (console == null || console.isBlank()) {
+            log.warn("No purchase state console token configured; console reads on {} will refuse every request",
+                    PREFIX);
+            return null;
+        }
+        if (console.equals(c.issuer()) || console.equals(c.operator()) || console.equals(c.read())) {
+            log.warn("The purchase state console token equals the issuer's, operator's or read token; "
+                    + "console reads on {} will refuse every request", PREFIX);
+            return null;
+        }
+        return console.getBytes(StandardCharsets.UTF_8);
     }
 
     private static byte[] usableReadToken(String read, String issuer, String operator) {
@@ -123,13 +158,11 @@ public class PurchaseStateController {
     @GetMapping("/ref/{ref}")
     public ResponseEntity<?> byRef(@PathVariable String ref,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
-        if (readToken == null) {
+        if (readToken == null && consoleToken == null) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("error", "purchase state read token is not configured"));
+                    .body(Map.of("error", "no purchase state read or console token is configured"));
         }
-        if (authorization == null || !authorization.startsWith("Bearer ")
-                || !MessageDigest.isEqual(readToken,
-                        authorization.substring("Bearer ".length()).getBytes(StandardCharsets.UTF_8))) {
+        if (!bearerMatches(readToken, authorization) && !bearerMatches(consoleToken, authorization)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         if (!ProcessorReference.isWellFormed(ref)) {
@@ -139,6 +172,49 @@ public class PurchaseStateController {
         return purchases.findByPaymentIntentId(ref)
                 .<ResponseEntity<?>>map(p -> ResponseEntity.ok(PurchaseState.of(p)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * One purchase by the voucher it was issued as, for the support console only.
+     *
+     * @return 200 state, 401 wrong or no token, 404 unknown voucher, 503 console token unconfigured
+     */
+    @GetMapping("/voucher/{voucherId}")
+    public ResponseEntity<?> byVoucher(@PathVariable String voucherId,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (consoleToken == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "purchase state console token is not configured"));
+        }
+        if (!bearerMatches(consoleToken, authorization)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return canonicalVoucherId(voucherId)
+                .flatMap(purchases::findFirstByVoucherIdOrderByCreatedAtDesc)
+                .<ResponseEntity<?>>map(p -> ResponseEntity.ok(PurchaseState.of(p)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /**
+     * A voucher id as stored: a UUID in lower case, or an opaque token of at most 64
+     * {@code [A-Za-z0-9_-]}. Anything else is empty, so it never reaches the repository.
+     */
+    static Optional<String> canonicalVoucherId(String voucherId) {
+        if (voucherId == null) {
+            return Optional.empty();
+        }
+        if (UUID_SHAPE.matcher(voucherId).matches()) {
+            return Optional.of(voucherId.toLowerCase(Locale.ROOT));
+        }
+        return VOUCHER_TOKEN_SHAPE.matcher(voucherId).matches() ? Optional.of(voucherId) : Optional.empty();
+    }
+
+    private static boolean bearerMatches(byte[] expected, String authorization) {
+        if (expected == null || authorization == null || !authorization.startsWith("Bearer ")) {
+            return false;
+        }
+        return MessageDigest.isEqual(expected,
+                authorization.substring("Bearer ".length()).getBytes(StandardCharsets.UTF_8));
     }
 
     /**
@@ -168,10 +244,10 @@ public class PurchaseStateController {
 
     /** The holder's view: no voucher id, ref, dispute detail or creation date. */
     public record HolderState(Long paid_minor, String currency, long refunded_amount_minor, boolean disputed,
-                              long backed_minor, String status, Instant reversed_at) {
+                              long backed_minor, String status, Instant reversed_at, boolean at_risk) {
         static HolderState of(PurchaseState s) {
             return new HolderState(s.paid_minor(), s.currency(), s.refunded_amount_minor(), s.disputed(),
-                    s.backed_minor(), s.status(), s.reversed_at());
+                    s.backed_minor(), s.status(), s.reversed_at(), s.at_risk());
         }
     }
 
@@ -190,6 +266,8 @@ public class PurchaseStateController {
      * while a dispute blocks it. No Stripe account, charge or session id, and no buyer data.
      *
      * @param status {@code REFUNDED}, {@code PARTLY_REFUNDED}, {@code DISPUTED} or {@code PAID}
+     * @param at_risk an open early fraud warning (payment-adapter#351). Additive: {@code status} and
+     *                {@code backed_minor} are unchanged by it, so an older wallet reads exactly what it did
      */
     public record PurchaseState(
             String voucher_id,
@@ -202,7 +280,8 @@ public class PurchaseStateController {
             Instant reversed_at,
             long backed_minor,
             String status,
-            Instant created_at) {
+            Instant created_at,
+            boolean at_risk) {
 
         static PurchaseState of(StripePurchase p) {
             long paid = p.getAmountMinor() == null ? 0 : p.getAmountMinor();
@@ -221,7 +300,8 @@ public class PurchaseStateController {
             return new PurchaseState(p.getVoucherId(), p.getPaymentIntentId(), p.getAmountMinor(),
                     p.getCurrency() == null ? null : p.getCurrency().toLowerCase(Locale.ROOT), refunded,
                     p.isDisputed(), p.getDisputeStatus() == null ? null : p.getDisputeStatus().name(),
-                    p.getReversedAt(), backed, status, p.getCreatedAt());
+                    p.getReversedAt(), backed, status, p.getCreatedAt(),
+                    !p.isDisputed() && refunded == 0 && p.hasOpenFraudWarning(Instant.now()));
         }
     }
 }

@@ -29,7 +29,7 @@ Subscriptions API, and what differs.
 
 ## One plan table, not two
 
-`recurring_plan` gained a `processor` column (V28), as `stripe_purchase` did in ADR 0002. A plan means "this buyer
+`recurring_plan` gained a `processor` column (V30), as `stripe_purchase` did in ADR 0002. A plan means "this buyer
 pays this stall in instalments", whoever moves the money, so the wallet's plan list, the stall summary, the signed
 read and cancel routes and the purchase issuer serve PayPal without a second copy. Every Stripe-only reader is
 scoped: the Stripe instalment reconciler reads only `processor = 'stripe'`, and the plan cancel route hands any

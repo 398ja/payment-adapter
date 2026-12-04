@@ -26,6 +26,10 @@ public enum StripePaymentEvent {
     CHARGE_DISPUTE_CREATED("charge.dispute.created"),
     /** A dispute ended (imani-wallet#277): won restores the voucher, anything else keeps it blocked. */
     CHARGE_DISPUTE_CLOSED("charge.dispute.closed"),
+    /** A card payment succeeded: records how it was authenticated (3D Secure, #352). */
+    CHARGE_SUCCEEDED("charge.succeeded"),
+    /** The card issuer flagged a payment as likely fraud (#351): the voucher becomes at_risk. */
+    RADAR_EARLY_FRAUD_WARNING_CREATED("radar.early_fraud_warning.created"),
     /** An instalment of a recurring plan was paid: issues that instalment's vouchers. Only when stripe.recurring is on. */
     INVOICE_PAID("invoice.paid", true),
     /** An instalment failed; Stripe retries. The plan goes past due and nothing is issued. */

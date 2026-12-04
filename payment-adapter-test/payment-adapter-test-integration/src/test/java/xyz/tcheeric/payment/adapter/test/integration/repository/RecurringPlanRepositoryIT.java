@@ -95,7 +95,7 @@ class RecurringPlanRepositoryIT extends BasePostgresIT {
         }
     }
 
-    // Regression: a plan saved without a processor is Stripe's (V28 default), and a PayPal plan keeps its processor.
+    // Regression: a plan saved without a processor is Stripe's (V30 default), and a PayPal plan keeps its processor.
     @Test
     void aPlanRemembersItsProcessor() {
         RecurringPlan stripe = plan("acct_x", RecurringPlan.Status.ACTIVE, "sub_1");

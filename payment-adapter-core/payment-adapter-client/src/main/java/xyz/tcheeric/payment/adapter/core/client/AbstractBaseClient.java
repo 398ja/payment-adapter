@@ -1,5 +1,6 @@
 package xyz.tcheeric.payment.adapter.core.client;
 
+import java.net.http.HttpClient;
 import lombok.Getter;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -50,13 +51,28 @@ public abstract class AbstractBaseClient<T extends GatewayEntity> {
      * seconds is far longer than any healthy call on this path and still bounded.
      */
     @Getter
-    protected final RestTemplate restTemplate = new RestTemplate(timeoutBoundedFactory());
+    protected final RestTemplate restTemplate = new RestTemplate(SHARED_FACTORY);
     private final String entity;
     private final Class<T> entityClass;
     private final String baseUrl;
 
+    /**
+     * One transport for every client in the process.
+     *
+     * <p>Call sites build a client per request ({@code new QuoteClient()} in PhoenixdGateway and
+     * the webhook handlers), and a {@link JdkClientHttpRequestFactory} built without an
+     * {@link HttpClient} creates its own: a selector thread and an empty connection pool each
+     * time, so no connection was ever reused. On a 300-customer staging market day that made
+     * quote lookups from the mint take hundreds of milliseconds instead of ~10. The JDK client
+     * is thread-safe and meant to be shared.
+     */
+    private static final JdkClientHttpRequestFactory SHARED_FACTORY = timeoutBoundedFactory();
+
     private static JdkClientHttpRequestFactory timeoutBoundedFactory() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
         factory.setReadTimeout(Duration.ofSeconds(30));
         return factory;
     }
