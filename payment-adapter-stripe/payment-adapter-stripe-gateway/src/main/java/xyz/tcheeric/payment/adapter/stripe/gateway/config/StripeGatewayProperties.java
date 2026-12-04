@@ -143,6 +143,23 @@ public class StripeGatewayProperties {
     @Min(60)
     private int checkoutExpirySeconds = 1800;
 
+    /**
+     * What card authentication every Checkout Session asks for (payment-adapter#352,
+     * {@code stripe.three-d-secure}). An authenticated payment moves fraud-dispute liability to the
+     * card issuer; one Stripe exempts (common at voucher prices) leaves it with the stall.
+     */
+    private ThreeDSecureMode threeDSecure = ThreeDSecureMode.ANY;
+
+    /** Stripe's {@code payment_method_options.card.request_three_d_secure}, plus "send nothing". */
+    public enum ThreeDSecureMode {
+        /** Authenticate whenever the card supports it. Mostly frictionless with 3DS2. The default. */
+        ANY,
+        /** Always show the issuer's challenge. Costs conversion; for a deployment that wants it. */
+        CHALLENGE,
+        /** Send no option: Stripe and Radar decide, as before #352. */
+        AUTOMATIC
+    }
+
     @Min(1)
     private int webhookToleranceSeconds = 300;
 

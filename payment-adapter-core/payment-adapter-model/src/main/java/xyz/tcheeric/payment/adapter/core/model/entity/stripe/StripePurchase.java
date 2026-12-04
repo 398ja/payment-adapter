@@ -146,6 +146,13 @@ public class StripePurchase {
          */
         DISPUTED_BEFORE_ISSUE(true),
         /**
+         * The card issuer flagged the payment as likely fraud before any coupon existed
+         * (payment-adapter#351). Never minted automatically: the holder of the coupon would most
+         * likely be whoever used the stolen card. A person refunds it, or {@code retry}s it to accept
+         * the risk, which also clears the warning.
+         */
+        FRAUD_WARNING_BEFORE_ISSUE(true),
+        /**
          * Paid on a stall's connected account through a Checkout Session that carries no
          * {@code imani_env} tag, so no payment-adapter created it: a Stripe dashboard payment link,
          * the Stripe CLI, or a deployment that does not stamp (staging 2026-11-12, CardPaidNotIssued
@@ -369,6 +376,39 @@ public class StripePurchase {
     /** When the latest refund or dispute was recorded. */
     @Column(name = "reversed_at")
     private Instant reversedAt;
+
+    /**
+     * When the card issuer first flagged this payment as likely fraud ({@code
+     * radar.early_fraud_warning.created}, payment-adapter#351, V29); null when it never did. About
+     * 40% of these become fraud disputes, so the voucher verifies as {@code at_risk} until a dispute,
+     * a refund, an operator or time settles it.
+     */
+    @Column(name = "fraud_warning_at")
+    private Instant fraudWarningAt;
+
+    /** Stripe's {@code fraud_type}, e.g. {@code made_with_stolen_card}. */
+    @Column(name = "fraud_warning_type", length = 64)
+    private String fraudWarningType;
+
+    /** When an operator accepted the warned payment's risk; the warning no longer blocks after this. */
+    @Column(name = "fraud_warning_cleared_at")
+    private Instant fraudWarningClearedAt;
+
+    /** Visa and Mastercard allow a cardholder about 120 days from payment to dispute it. */
+    public static final java.time.Duration FRAUD_DISPUTE_WINDOW = java.time.Duration.ofDays(120);
+
+    /**
+     * payment-adapter#351. True while an early fraud warning still holds the voucher: warned, not
+     * cleared by an operator, and still inside the dispute window from payment, after which no fraud
+     * dispute can follow. A dispute or refund outranks this wherever both are read.
+     */
+    public boolean hasOpenFraudWarning(Instant now) {
+        if (fraudWarningAt == null || fraudWarningClearedAt != null) {
+            return false;
+        }
+        Instant paidAt = createdAt != null ? createdAt : fraudWarningAt;
+        return now.isBefore(paidAt.plus(FRAUD_DISPUTE_WINDOW));
+    }
 
     /** Why this is NEEDS_ATTENTION; null otherwise, and cleared on resolve (#273). */
     @Enumerated(EnumType.STRING)

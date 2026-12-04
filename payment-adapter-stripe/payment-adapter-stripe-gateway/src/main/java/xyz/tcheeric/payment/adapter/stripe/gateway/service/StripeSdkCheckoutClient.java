@@ -47,48 +47,80 @@ public class StripeSdkCheckoutClient implements StripeCheckoutClient {
     @Override
     public StripeCheckoutSession createCheckoutSession(StripeCheckoutRequest checkoutRequest) {
         try {
-            SessionCreateParams.Builder params = SessionCreateParams.builder()
-                    .setMode(SessionCreateParams.Mode.PAYMENT)
-                    .setSuccessUrl(checkoutRequest.getSuccessUrl() != null
-                            ? checkoutRequest.getSuccessUrl() : properties.getSuccessUrl())
-                    .setCancelUrl(checkoutRequest.getCancelUrl() != null
-                            ? checkoutRequest.getCancelUrl() : properties.getCancelUrl())
-                    .setExpiresAt(expirationEpochSeconds())
-                    .setClientReferenceId(checkoutRequest.getQuoteId())
-                    .putMetadata("quote_id", checkoutRequest.getQuoteId())
-                    .addLineItem(buildLineItem(checkoutRequest));
-
-            // Caller-supplied metadata rides the session and comes back on the
-            // webhook, which is how a purchase names its buyer without a second
-            // lookup. Added after `quote_id` so a caller cannot overwrite the
-            // one field the settlement path reads.
-            if (checkoutRequest.getMetadata() != null) {
-                checkoutRequest.getMetadata().forEach((key, value) -> {
-                    if (!"quote_id".equals(key)) {
-                        params.putMetadata(key, value);
-                    }
-                });
-            }
-
-            // Only on a direct charge. Stripe rejects an application fee on a
-            // session that names no connected account, so asking for one
-            // without the other is a caller bug rather than a Stripe error to
-            // surface from deep inside the SDK.
-            if (checkoutRequest.getApplicationFeeMinor() != null) {
-                if (!checkoutRequest.isDirectCharge()) {
-                    throw new StripeValidationException(
-                            "Stripe applicationFeeMinor requires a connectedAccountId");
-                }
-                params.setPaymentIntentData(
-                        SessionCreateParams.PaymentIntentData.builder()
-                                .setApplicationFeeAmount(checkoutRequest.getApplicationFeeMinor())
-                                .build());
-            }
-
-            return toCheckoutSession(Session.create(params.build(), buildRequestOptions(checkoutRequest)));
+            return toCheckoutSession(Session.create(checkoutParams(checkoutRequest), buildRequestOptions(checkoutRequest)));
         } catch (StripeException e) {
             throw new StripeCheckoutCreationException(checkoutRequest.getQuoteId(), checkoutRequest.getCurrency(), e);
         }
+    }
+
+    /** The one-off session we ask Stripe for. Separate so a test can pin it without a live Stripe. */
+    SessionCreateParams checkoutParams(StripeCheckoutRequest checkoutRequest) {
+        SessionCreateParams.Builder params = SessionCreateParams.builder()
+                .setMode(SessionCreateParams.Mode.PAYMENT)
+                .setSuccessUrl(checkoutRequest.getSuccessUrl() != null
+                        ? checkoutRequest.getSuccessUrl() : properties.getSuccessUrl())
+                .setCancelUrl(checkoutRequest.getCancelUrl() != null
+                        ? checkoutRequest.getCancelUrl() : properties.getCancelUrl())
+                .setExpiresAt(expirationEpochSeconds())
+                .setClientReferenceId(checkoutRequest.getQuoteId())
+                .putMetadata("quote_id", checkoutRequest.getQuoteId())
+                .addLineItem(buildLineItem(checkoutRequest));
+
+        // Caller-supplied metadata rides the session and comes back on the
+        // webhook, which is how a purchase names its buyer without a second
+        // lookup. Added after `quote_id` so a caller cannot overwrite the
+        // one field the settlement path reads.
+        if (checkoutRequest.getMetadata() != null) {
+            checkoutRequest.getMetadata().forEach((key, value) -> {
+                if (!"quote_id".equals(key)) {
+                    params.putMetadata(key, value);
+                }
+            });
+        }
+
+        // Only on a direct charge. Stripe rejects an application fee on a
+        // session that names no connected account, so asking for one
+        // without the other is a caller bug rather than a Stripe error to
+        // surface from deep inside the SDK.
+        if (checkoutRequest.getApplicationFeeMinor() != null) {
+            if (!checkoutRequest.isDirectCharge()) {
+                throw new StripeValidationException(
+                        "Stripe applicationFeeMinor requires a connectedAccountId");
+            }
+            params.setPaymentIntentData(
+                    SessionCreateParams.PaymentIntentData.builder()
+                            .setApplicationFeeAmount(checkoutRequest.getApplicationFeeMinor())
+                            .build());
+        }
+        requestThreeDSecure(params);
+
+        return params.build();
+    }
+
+    /**
+     * payment-adapter#352. Ask the issuer to authenticate the card, so a fraud dispute lands on the
+     * issuer rather than the stall. AUTOMATIC sends nothing and leaves it to Stripe and Radar.
+     */
+    private void requestThreeDSecure(SessionCreateParams.Builder params) {
+        SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure request = switch (threeDSecureMode()) {
+            case ANY -> SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure.ANY;
+            case CHALLENGE -> SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure.CHALLENGE;
+            case AUTOMATIC -> null;
+        };
+        if (request == null) {
+            return;
+        }
+        params.setPaymentMethodOptions(SessionCreateParams.PaymentMethodOptions.builder()
+                .setCard(SessionCreateParams.PaymentMethodOptions.Card.builder()
+                        .setRequestThreeDSecure(request)
+                        .build())
+                .build());
+    }
+
+    /** A blank {@code stripe.three-d-secure} binds to null; that is the default, never "off". */
+    private StripeGatewayProperties.ThreeDSecureMode threeDSecureMode() {
+        StripeGatewayProperties.ThreeDSecureMode mode = properties.getThreeDSecure();
+        return mode == null ? StripeGatewayProperties.ThreeDSecureMode.ANY : mode;
     }
 
     @Override
@@ -179,8 +211,9 @@ public class StripeSdkCheckoutClient implements StripeCheckoutClient {
                 subscription.putMetadata(key, value);
             });
         }
-        // No payment_intent_data and no application fee: neither is valid in subscription mode, and Imani takes
-        // no cut of a plan in v1.
+        // No payment_intent_data and no application fee: neither is valid in subscription mode, and Imani takes no cut
+        // of a plan in v1. The first payment is still a card payment, so it asks for 3DS like any other (#352).
+        requestThreeDSecure(params);
         return params.setSubscriptionData(subscription.build()).build();
     }
 

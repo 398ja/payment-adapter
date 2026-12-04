@@ -244,10 +244,10 @@ public class PurchaseStateController {
 
     /** The holder's view: no voucher id, ref, dispute detail or creation date. */
     public record HolderState(Long paid_minor, String currency, long refunded_amount_minor, boolean disputed,
-                              long backed_minor, String status, Instant reversed_at) {
+                              long backed_minor, String status, Instant reversed_at, boolean at_risk) {
         static HolderState of(PurchaseState s) {
             return new HolderState(s.paid_minor(), s.currency(), s.refunded_amount_minor(), s.disputed(),
-                    s.backed_minor(), s.status(), s.reversed_at());
+                    s.backed_minor(), s.status(), s.reversed_at(), s.at_risk());
         }
     }
 
@@ -266,6 +266,8 @@ public class PurchaseStateController {
      * while a dispute blocks it. No Stripe account, charge or session id, and no buyer data.
      *
      * @param status {@code REFUNDED}, {@code PARTLY_REFUNDED}, {@code DISPUTED} or {@code PAID}
+     * @param at_risk an open early fraud warning (payment-adapter#351). Additive: {@code status} and
+     *                {@code backed_minor} are unchanged by it, so an older wallet reads exactly what it did
      */
     public record PurchaseState(
             String voucher_id,
@@ -278,7 +280,8 @@ public class PurchaseStateController {
             Instant reversed_at,
             long backed_minor,
             String status,
-            Instant created_at) {
+            Instant created_at,
+            boolean at_risk) {
 
         static PurchaseState of(StripePurchase p) {
             long paid = p.getAmountMinor() == null ? 0 : p.getAmountMinor();
@@ -297,7 +300,8 @@ public class PurchaseStateController {
             return new PurchaseState(p.getVoucherId(), p.getPaymentIntentId(), p.getAmountMinor(),
                     p.getCurrency() == null ? null : p.getCurrency().toLowerCase(Locale.ROOT), refunded,
                     p.isDisputed(), p.getDisputeStatus() == null ? null : p.getDisputeStatus().name(),
-                    p.getReversedAt(), backed, status, p.getCreatedAt());
+                    p.getReversedAt(), backed, status, p.getCreatedAt(),
+                    !p.isDisputed() && refunded == 0 && p.hasOpenFraudWarning(Instant.now()));
         }
     }
 }
