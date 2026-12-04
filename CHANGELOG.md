@@ -12,6 +12,16 @@
 
 ### Added
 
+- **PayPal instalment plans, mirroring Stripe's** ([ADR 0003](docs/adr/0003-paypal-instalment-plans.md)).
+  `POST /api/v1/checkout/paypal/plan` (Stripe's plan body, refusals, codes and response) creates a product,
+  billing plan (`total_cycles` = the fixed term) and subscription on the stall's own PayPal account and returns
+  PayPal's approval page. Each `PAYMENT.SALE.COMPLETED` issues one instalment of vouchers through the shared ledger;
+  `BILLING.SUBSCRIPTION.*` events move the plan; sale refunds and reversals reverse the row and mark the plan
+  `ATTENTION`. `recurring_plan` gains a `processor` column (V30); the shared plan cancel route hands PayPal plans to
+  a new `ProcessorPlanCanceller`; a PayPal instalment reconciler recovers lost sales, lost activations and abandoned
+  approvals. PayPal disconnect is refused while plans charge (`ACTIVE_PLANS`) and a revoked consent orphans them.
+  Off unless `paypal.recurring.enabled=true`. Not yet run against PayPal (account KYC pending; third-party
+  subscriptions need PayPal to enable them for the partner app).
 - **Support console purchase read** (ticket 68, ADR 0021). `purchase.state.console-token`
   (`PURCHASE_STATE_CONSOLE_TOKEN`) reads `GET /api/v1/purchase-state/ref/{ref}` and the new
   `GET /api/v1/purchase-state/voucher/{voucherId}`, answering the existing `PurchaseState`. Unset,
