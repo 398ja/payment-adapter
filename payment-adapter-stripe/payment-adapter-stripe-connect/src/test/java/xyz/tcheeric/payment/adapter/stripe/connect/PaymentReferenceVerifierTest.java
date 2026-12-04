@@ -193,4 +193,56 @@ class PaymentReferenceVerifierTest {
         verify(stripe, times(1)).retrievePaymentIntent(ACCOUNT, PI);
         verify(purchases, times(3)).findByPaymentIntentId(PI);
     }
+
+    // #351: an open early fraud warning makes a matching payment at_risk, never verified.
+    @Test
+    void anOpenFraudWarningIsAtRisk() {
+        stripeSays("succeeded", 1500, "usd");
+        StripePurchase row = purchaseRow(ACCOUNT, 1500, "usd");
+        row.setCreatedAt(java.time.Instant.parse("2026-12-01T00:00:00Z"));
+        row.setFraudWarningAt(java.time.Instant.parse("2026-12-02T00:00:00Z"));
+        verifier.withClock(java.time.Clock.fixed(java.time.Instant.parse("2026-12-04T00:00:00Z"),
+                java.time.ZoneOffset.UTC));
+
+        var answer = verifier.verify(STALL, PI);
+
+        assertThat(answer.result()).isEqualTo("at_risk");
+        assertThat(answer.amountMinor()).isEqualTo(1500);
+    }
+
+    // #351: a person cleared the warning (resolve), so the voucher verifies again.
+    @Test
+    void aClearedFraudWarningIsVerified() {
+        stripeSays("succeeded", 1500, "usd");
+        StripePurchase row = purchaseRow(ACCOUNT, 1500, "usd");
+        row.setFraudWarningAt(java.time.Instant.now());
+        row.setFraudWarningClearedAt(java.time.Instant.now());
+
+        assertThat(verifier.verify(STALL, PI).result()).isEqualTo("verified");
+    }
+
+    // #351: past the 120-day dispute window the warning can no longer become a chargeback.
+    @Test
+    void aWarningPastTheDisputeWindowIsVerified() {
+        stripeSays("succeeded", 1500, "usd");
+        StripePurchase row = purchaseRow(ACCOUNT, 1500, "usd");
+        row.setCreatedAt(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        row.setFraudWarningAt(java.time.Instant.parse("2026-01-05T00:00:00Z"));
+        verifier.withClock(java.time.Clock.fixed(java.time.Instant.parse("2026-12-04T00:00:00Z"),
+                java.time.ZoneOffset.UTC));
+
+        assertThat(verifier.verify(STALL, PI).result()).isEqualTo("verified");
+    }
+
+    // #351: refunded and disputed are stronger facts and win over a warning.
+    @Test
+    void refundAndDisputeOutrankAWarning() {
+        stripeSays("succeeded", 1500, "usd");
+        StripePurchase row = purchaseRow(ACCOUNT, 1500, "usd");
+        row.setFraudWarningAt(java.time.Instant.now());
+        row.setRefundedAmountMinor(1500L);
+        assertThat(verifier.verify(STALL, PI).result()).isEqualTo("refunded");
+        row.setDisputed(true);
+        assertThat(verifier.verify(STALL, PI).result()).isEqualTo("disputed");
+    }
 }

@@ -300,6 +300,11 @@ public class PurchaseDischargeService {
         }
         log.warn("Purchase {} resolved by {}: {} from {} ({})", eventId, operator, action,
                 purchase.getAttentionReason(), note);
+        // #351: moving a fraud-warned purchase on is the operator accepting that risk, so its coupon
+        // verifies as verified again rather than at_risk. Any later dispute still blocks it.
+        if (purchase.getAttentionReason() == AttentionReason.FRAUD_WARNING_BEFORE_ISSUE) {
+            purchase.setFraudWarningClearedAt(now);
+        }
         purchase.setAttentionReason(null);
         purchase.setAttentionDetail(null);
         purchase.setAttentionAt(null);

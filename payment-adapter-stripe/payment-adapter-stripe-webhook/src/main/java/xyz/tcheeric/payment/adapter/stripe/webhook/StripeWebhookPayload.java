@@ -59,6 +59,21 @@ public class StripeWebhookPayload implements WebhookPayload {
      */
     private String subscriptionId;
 
+    /** {@code radar.early_fraud_warning}: Stripe's {@code fraud_type} (payment-adapter#351). */
+    private String fraudType;
+
+    /** {@code radar.early_fraud_warning}: false when the charge is already refunded or disputed. */
+    private boolean fraudActionable;
+
+    /** {@code charge.succeeded}: {@code payment_method_details.card.three_d_secure.result} (#352). */
+    private String threeDSecureResult;
+
+    /** {@code charge.succeeded}: the 3DS protocol version, e.g. {@code 2.2.0}. */
+    private String threeDSecureVersion;
+
+    /** {@code charge.succeeded}: {@code frictionless} or {@code challenge}. */
+    private String authenticationFlow;
+
     @Override
     public String getIdempotencyKey() {
         return eventId;

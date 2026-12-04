@@ -73,6 +73,39 @@ public interface StripePurchaseListener {
     }
 
     /**
+     * The card issuer flagged a purchase's payment as likely fraud: an early fraud warning
+     * (payment-adapter#351). Not a dispute yet, but about 40% become one.
+     *
+     * <p>Record it, durably and idempotently. A purchase not yet issued must not be issued
+     * automatically after this; one already issued keeps its coupon, and the warning makes it
+     * verify as {@code at_risk}. A warning never downgrades a purchase that is already disputed or
+     * refunded. The default does nothing, for a listener that predates warnings.
+     *
+     * @throws Exception to refuse the event so Stripe redelivers it. Only for a failure to record
+     */
+    default void onPurchaseFraudWarning(FraudWarning warning) throws Exception {
+    }
+
+    /**
+     * One early fraud warning on a purchase's charge.
+     *
+     * @param eventId            Stripe's event id
+     * @param paymentIntentId    how the purchase is found
+     * @param chargeId           the warned charge
+     * @param connectedAccountId the stall's {@code acct_…}
+     * @param fraudType          Stripe's {@code fraud_type}, e.g. {@code made_with_stolen_card}
+     * @param actionable         false when Stripe says the charge is already refunded or disputed
+     */
+    record FraudWarning(
+            String eventId,
+            String paymentIntentId,
+            String chargeId,
+            String connectedAccountId,
+            String fraudType,
+            boolean actionable) {
+    }
+
+    /**
      * A refund or a dispute on a purchase's charge.
      *
      * @param eventId             Stripe's event id

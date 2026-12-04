@@ -348,7 +348,7 @@ class PurchaseStateControllerTest {
         when(purchases.findFirstByVoucherIdOrderByCreatedAtDesc("8027e345")).thenReturn(Optional.of(p));
         java.util.Set<String> expected = java.util.Set.of("voucher_id", "ref", "paid_minor", "currency",
                 "refunded_amount_minor", "disputed", "dispute_status", "reversed_at", "backed_minor", "status",
-                "created_at");
+                "created_at", "at_risk");
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
         for (ResponseEntity<?> r : List.of(controller.byRef("pi_3Abc", "Bearer " + CONSOLE),

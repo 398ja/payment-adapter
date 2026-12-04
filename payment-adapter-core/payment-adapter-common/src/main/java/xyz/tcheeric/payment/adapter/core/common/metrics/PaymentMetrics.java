@@ -58,7 +58,9 @@ public final class PaymentMetrics {
      * attempts on its own {@code imani_purchase_issuer_*} family rather than this one.
      */
     public enum Status {
-        INITIATED, REFUSED, SUCCEEDED, FAILED, CANCELLED, REFUNDED, DISPUTED, ISSUED, ISSUE_FAILED, DELIVERED
+        INITIATED, REFUSED, SUCCEEDED, FAILED, CANCELLED, REFUNDED, DISPUTED, ISSUED, ISSUE_FAILED, DELIVERED,
+        /** The card issuer flagged a paid card purchase as likely fraud (payment-adapter#351). */
+        FRAUD_WARNING
     }
 
     /** Why. A fixed set; anything unforeseen is {@code OTHER}, never free text. */
@@ -86,6 +88,32 @@ public final class PaymentMetrics {
      * Prometheus: {@code imani_payments_reconciled_total{source}}. Non-zero means webhooks are lost.
      */
     public static final String RECONCILED = "imani.payments.reconciled";
+
+    /**
+     * How a successful card payment was authenticated (payment-adapter#352). Prometheus:
+     * {@code imani_payment_card_authentication_total{result}}. Only {@code authenticated} moves
+     * fraud-dispute liability to the issuer, so its share is the stalls' fraud cover.
+     */
+    public static final String CARD_AUTHENTICATION = "imani.payment.card.authentication";
+
+    /** Stripe's {@code three_d_secure.result}, closed; {@code NONE} when no 3DS ran. */
+    public enum CardAuthentication {
+        AUTHENTICATED, ATTEMPT_ACKNOWLEDGED, EXEMPTED, FAILED, NOT_SUPPORTED, PROCESSING_ERROR, NONE, OTHER;
+
+        /** Stripe's wire value to a label; unknown values are {@code OTHER}, never free text. */
+        public static CardAuthentication fromStripe(String result) {
+            if (result == null || result.isBlank()) {
+                return NONE;
+            }
+            String upper = result.trim().toUpperCase(Locale.ROOT);
+            for (CardAuthentication value : values()) {
+                if (value != NONE && value != OTHER && value.name().equals(upper)) {
+                    return value;
+                }
+            }
+            return OTHER;
+        }
+    }
 
     /** Which interval a duration measures. */
     public enum Stage { CHECKOUT_CREATE, WEBHOOK, PAID_TO_ISSUED, INVOICE_TO_CONFIRM, CONFIRM_TO_DELIVERED }
@@ -178,6 +206,28 @@ public final class PaymentMetrics {
         return Counter.builder(CONNECT)
                 .description("Stripe Connect account lifecycle events")
                 .tag("event", label(event))
+                .register(registry);
+    }
+
+    /** Register every {@link #CARD_AUTHENTICATION} series at zero, so a ratio over them can evaluate. */
+    public PaymentMetrics preRegisterCardAuthentication() {
+        safely("pre-register card authentication", () -> {
+            for (CardAuthentication result : CardAuthentication.values()) {
+                cardAuthenticationCounter(result);
+            }
+        });
+        return this;
+    }
+
+    /** One successful card payment, by how it was authenticated. Never throws. */
+    public void cardAuthentication(CardAuthentication result) {
+        safely("card authentication", () -> cardAuthenticationCounter(result).increment());
+    }
+
+    private Counter cardAuthenticationCounter(CardAuthentication result) {
+        return Counter.builder(CARD_AUTHENTICATION)
+                .description("Successful card payments by 3D Secure result")
+                .tag("result", label(result))
                 .register(registry);
     }
 

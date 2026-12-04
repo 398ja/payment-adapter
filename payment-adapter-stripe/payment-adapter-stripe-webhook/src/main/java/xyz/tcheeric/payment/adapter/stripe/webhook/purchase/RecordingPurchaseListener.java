@@ -5,6 +5,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase;
+import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase.AttentionReason;
+import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.StaleRows;
 import xyz.tcheeric.payment.adapter.core.model.repository.ConnectedStripeAccountRepository;
 import xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseRepository;
 import xyz.tcheeric.payment.adapter.stripe.webhook.spi.StripePurchaseListener;
@@ -391,6 +393,60 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         row.setUpdatedAt(Instant.now());
         purchases.save(row);
         log.info("Purchase {} dispute closed: {}", row.getEventId(), won ? "won" : "lost");
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>payment-adapter#351. The first warning's time and type are kept; a redelivery or a second
+     * warning changes nothing. A purchase still waiting to be minted (OWED, or BLOCKED by the issuer)
+     * is parked as {@link AttentionReason#FRAUD_WARNING_BEFORE_ISSUE}: issuing it would most likely
+     * hand value to whoever used the stolen card. ISSUING is left alone, because a mint may already
+     * be in flight and the discharge owns that row; the warning still makes its coupon verify as
+     * {@code at_risk}.
+     *
+     * <p>Never downgrades: a disputed or refunded purchase keeps its status, and the warning is
+     * recorded beside it for the operator. Stripe's {@code actionable=false} (already refunded or
+     * disputed) is recorded the same way, with nothing parked.
+     */
+    @Override
+    @Transactional
+    public void onPurchaseFraudWarning(FraudWarning warning) {
+        var found = warning.paymentIntentId() == null
+                ? java.util.Optional.<StripePurchase>empty()
+                : purchases.findByPaymentIntentId(warning.paymentIntentId());
+        if (found.isEmpty()) {
+            log.warn("Fraud warning {} for payment intent {} on account {} matches no recorded purchase; acknowledged",
+                    warning.eventId(), warning.paymentIntentId(), warning.connectedAccountId());
+            return;
+        }
+        StripePurchase row = found.get();
+        if (row.getFraudWarningAt() != null) {
+            return;
+        }
+        Instant now = Instant.now();
+        row.setFraudWarningAt(now);
+        row.setFraudWarningType(warning.fraudType() == null
+                ? null : warning.fraudType().substring(0, Math.min(64, warning.fraudType().length())));
+        if (warning.actionable() && awaitsMinting(row) && !row.isDisputed() && !wasRefunded(row)) {
+            StaleRows.park(row,
+                    AttentionReason.FRAUD_WARNING_BEFORE_ISSUE,
+                    "card issuer early fraud warning (" + warning.fraudType() + "), event " + warning.eventId(), now);
+        }
+        row.setUpdatedAt(now);
+        purchases.save(row);
+        log.warn("Purchase {} early fraud warning {} ({}): status {}", row.getEventId(), warning.eventId(),
+                warning.fraudType(), row.getStatus());
+    }
+
+    /** Owed and not yet claimed by a minting worker, or refused by the issuer: nothing is in flight. */
+    private static boolean awaitsMinting(StripePurchase row) {
+        return row.getVoucherId() == null
+                && (row.getStatus() == StripePurchase.Status.OWED || row.getStatus() == StripePurchase.Status.BLOCKED);
+    }
+
+    private static boolean wasRefunded(StripePurchase row) {
+        return row.getRefundedAmountMinor() != null && row.getRefundedAmountMinor() > 0;
     }
 
     /**
