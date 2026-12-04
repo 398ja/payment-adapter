@@ -69,6 +69,29 @@ class DisputeEvidenceControllerTest {
         assertThatThrownBy(() -> controller.prefill("nope", "pi_1")).hasMessageContaining("400");
     }
 
+    // Through Spring MVC with the real advice: a closed dispute is 409 with its code, never a 500.
+    @Test
+    void aClosedDisputeIsAConflictWithItsCodeOverHttp() throws Exception {
+        when(service.prefill(STALL, "pi_1")).thenThrow(
+                xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.disputeNotOpen(
+                        "The dispute is lost and no longer takes evidence."));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new StripeConnectExceptionHandler()).build();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                        "/api/v1/stripe/connect/accounts/{pk}/payments/{pi}/dispute-evidence/prefill", STALL, "pi_1"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code")
+                        .value("DISPUTE_NOT_OPEN"));
+    }
+
+    @Test
+    void theAdviceCoversThisController() {
+        var advice = StripeConnectExceptionHandler.class
+                .getAnnotation(org.springframework.web.bind.annotation.RestControllerAdvice.class);
+        assertThat(advice.assignableTypes()).contains(DisputeEvidenceController.class);
+    }
+
     @Test
     void isRefusedWhenConnectIsOff() {
         props.setEnabled(false);
