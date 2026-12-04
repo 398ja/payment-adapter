@@ -385,6 +385,22 @@ public class StripePurchase {
     @Column(name = "dispute_evidence_due_by")
     private Instant disputeEvidenceDueBy;
 
+    /**
+     * payment-adapter#353 retention option (a): the buyer's email is kept until
+     * {@code max(payment + 180 days, dispute closed)}, so a card dispute (filed up to 120 days after
+     * payment, sometimes later) can still be answered with it. Every other personal field is scrubbed
+     * on the tracker's schedule as before.
+     */
+    public static final java.time.Duration BUYER_EMAIL_DISPUTE_HOLD = java.time.Duration.ofDays(180);
+
+    /** Whether the buyer's email must be kept for a dispute right now (#353, option a). */
+    public boolean isBuyerEmailHeld(Instant now) {
+        if (disputeStatus == DisputeStatus.OPEN) {
+            return true;
+        }
+        return createdAt != null && now.isBefore(createdAt.plus(BUYER_EMAIL_DISPUTE_HOLD));
+    }
+
     /** When the latest refund or dispute was recorded. */
     @Column(name = "reversed_at")
     private Instant reversedAt;

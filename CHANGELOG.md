@@ -21,6 +21,11 @@
   answers; anything else is 404. `charge.dispute.created` now records the dispute id, reason and
   `evidence_details.due_by`, and `charge.succeeded` the card brand and last four (V31). Read-only: the stall
   submits in its own Stripe dashboard.
+- **Gift buyer emails are held for card disputes** (#353, retention option a). The tracker's scrub and the
+  400-day backstop still clear every other personal field on schedule, but the buyer's email stays on the
+  purchase until `max(payment + 180 days, dispute closed)`, so a stall can answer a chargeback. A new
+  retention sweep releases it after that; the backstop skips a purchase whose dispute is still open. The Purchase
+  Draft's copy is cleared as before. Privacy policy updated to match (imani-www v1.6).
 - **PayPal instalment plans, mirroring Stripe's** ([ADR 0003](docs/adr/0003-paypal-instalment-plans.md)).
   `POST /api/v1/checkout/paypal/plan` (Stripe's plan body, refusals, codes and response) creates a product,
   billing plan (`total_cycles` = the fixed term) and subscription on the stall's own PayPal account and returns

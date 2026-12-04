@@ -73,10 +73,26 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
             + " or p.senderName is not null or p.sealedSecret is not null)"
             + " and ((p.giftKind = 'code' and p.codeExpiresAt < :codeBefore)"
             + " or ((p.giftKind is null or p.giftKind <> 'code') and p.createdAt < :voucherBefore))"
+            // #353: an open dispute keeps its evidence; the backstop resumes once it closes.
+            + " and (p.disputeStatus is null"
+            + " or p.disputeStatus <> xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase.DisputeStatus.OPEN)"
             + " order by p.createdAt asc")
     List<StripePurchase> findPersonalDataPastBackstop(
             @Param("voucherBefore") Instant voucherBefore,
             @Param("codeBefore") long codeBefore,
+            org.springframework.data.domain.Pageable page);
+
+    /**
+     * payment-adapter#353 option (a): buyer emails held past the tracker's scrub, paid before
+     * {@code paidBefore} (now - 180 days) and with no dispute open. Bounded per sweep, oldest first.
+     */
+    @Query("select p from StripePurchase p where p.buyerEmail is not null and p.scrubbedAt is not null"
+            + " and p.createdAt < :paidBefore"
+            + " and (p.disputeStatus is null"
+            + " or p.disputeStatus <> xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase.DisputeStatus.OPEN)"
+            + " order by p.createdAt asc")
+    List<StripePurchase> findHeldBuyerEmailsToRelease(
+            @Param("paidBefore") Instant paidBefore,
             org.springframework.data.domain.Pageable page);
 
     /** By the gift's Purchase Draft, which is the only id the issuer's gift tracker holds (V21). */
