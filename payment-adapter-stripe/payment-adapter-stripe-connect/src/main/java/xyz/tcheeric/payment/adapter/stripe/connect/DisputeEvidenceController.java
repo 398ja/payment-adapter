@@ -45,14 +45,19 @@ public class DisputeEvidenceController {
                 .body(pack.plainText());
     }
 
-    /** #353 flow step 5: stage the pack on the stall's dispute, unsubmitted. */
+    /**
+     * #353 flow step 5: stage the pack on the stall's dispute, unsubmitted. The optional body carries the
+     * redemptions the stall's own wallet recorded, added to {@code access_activity_log} as the stall's records.
+     */
     @org.springframework.web.bind.annotation.PostMapping(
             value = "/accounts/{merchantPubkey}/payments/{reference}/dispute-evidence/prefill",
             produces = MediaType.APPLICATION_JSON_VALUE)
     public DisputeEvidenceService.PrefillResult prefill(@PathVariable String merchantPubkey,
-            @PathVariable String reference) {
+            @PathVariable String reference,
+            @org.springframework.web.bind.annotation.RequestBody(required = false)
+            DisputeEvidenceService.PrefillRequest body) {
         guard(merchantPubkey);
-        return evidence.prefill(merchantPubkey, reference)
+        return evidence.prefill(merchantPubkey, reference, body == null ? null : body.redemptions())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no such purchase for this stall"));
     }
 

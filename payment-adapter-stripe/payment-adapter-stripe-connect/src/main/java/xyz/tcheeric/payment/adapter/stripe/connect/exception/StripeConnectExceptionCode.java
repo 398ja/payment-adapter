@@ -13,5 +13,6 @@ public enum StripeConnectExceptionCode {
     OAUTH_CODE_REJECTED,
     STRIPE_API_ERROR,
     /** #353: the dispute can no longer take evidence (closed, submitted, or past its deadline). */
-    DISPUTE_NOT_OPEN
+    DISPUTE_NOT_OPEN,
+    STALL_RECORDS_INVALID
 }

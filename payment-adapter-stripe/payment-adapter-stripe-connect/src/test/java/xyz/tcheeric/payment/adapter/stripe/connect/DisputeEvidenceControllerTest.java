@@ -61,18 +61,20 @@ class DisputeEvidenceControllerTest {
     @Test
     void prefillAnswersWhatWasStagedAnd404sForAnotherStall() {
         var staged = new DisputeEvidenceService.PrefillResult("dp_1", List.of("uncategorized_text"), List.of());
-        when(service.prefill(STALL, "pi_1")).thenReturn(Optional.of(staged));
-        when(service.prefill(STALL, "pi_2")).thenReturn(Optional.empty());
+        var records = new DisputeEvidenceService.PrefillRequest(List.of(
+                new DisputeEvidenceService.StallRedemption(java.time.Instant.parse("2026-12-04T10:00:00Z"), "£15.00")));
+        when(service.prefill(STALL, "pi_1", records.redemptions())).thenReturn(Optional.of(staged));
+        when(service.prefill(STALL, "pi_2", null)).thenReturn(Optional.empty());
 
-        assertThat(controller.prefill(STALL, "pi_1")).isSameAs(staged);
-        assertThatThrownBy(() -> controller.prefill(STALL, "pi_2")).hasMessageContaining("404");
-        assertThatThrownBy(() -> controller.prefill("nope", "pi_1")).hasMessageContaining("400");
+        assertThat(controller.prefill(STALL, "pi_1", records)).isSameAs(staged);
+        assertThatThrownBy(() -> controller.prefill(STALL, "pi_2", null)).hasMessageContaining("404");
+        assertThatThrownBy(() -> controller.prefill("nope", "pi_1", null)).hasMessageContaining("400");
     }
 
     // Through Spring MVC with the real advice: a closed dispute is 409 with its code, never a 500.
     @Test
     void aClosedDisputeIsAConflictWithItsCodeOverHttp() throws Exception {
-        when(service.prefill(STALL, "pi_1")).thenThrow(
+        when(service.prefill(STALL, "pi_1", null)).thenThrow(
                 xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.disputeNotOpen(
                         "The dispute is lost and no longer takes evidence."));
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)

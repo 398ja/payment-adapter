@@ -73,6 +73,40 @@ public class DisputeEvidenceService {
      *         {@code DISPUTE_NOT_OPEN} (409) when there is no open dispute, or it is past its deadline
      */
     public Optional<PrefillResult> prefill(String merchantPubkey, String reference) {
+        return prefill(merchantPubkey, reference, List.of());
+    }
+
+    /**
+     * A redemption the STALL's own wallet recorded (payment-adapter#353): the server never sees bearer
+     * vouchers being spent, so this is the stall's word, and the text says so.
+     *
+     * @param at     when it was spent
+     * @param amount how much, as the wallet showed it (e.g. {@code £15.00})
+     */
+    public record StallRedemption(
+            @com.fasterxml.jackson.annotation.JsonProperty("at") Instant at,
+            @com.fasterxml.jackson.annotation.JsonProperty("amount") String amount) {
+    }
+
+    /** The optional prefill body. */
+    public record PrefillRequest(
+            @com.fasterxml.jackson.annotation.JsonProperty("redemptions") List<StallRedemption> redemptions) {
+    }
+
+    static final int MAX_STALL_REDEMPTIONS = 50;
+    private static final java.util.regex.Pattern AMOUNT =
+            java.util.regex.Pattern.compile("[\\p{L}\\p{Sc}0-9 .,'\\u00a0-]{1,32}");
+
+    /**
+     * As {@link #prefill(String, String)}, adding the stall's own redemption records to
+     * {@code access_activity_log}, labelled as the stall's records.
+     *
+     * @throws xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException
+     *         {@code STALL_RECORDS_INVALID} (400) for more than {@value #MAX_STALL_REDEMPTIONS}, a missing or
+     *         future time, a time before the payment, or an amount that is not plain money text
+     */
+    public Optional<PrefillResult> prefill(String merchantPubkey, String reference, List<StallRedemption> redemptions) {
+        List<StallRedemption> stallRecords = redemptions == null ? List.of() : redemptions;
         Optional<DisputeEvidencePack> found = prepare(merchantPubkey, reference);
         if (found.isEmpty()) {
             return Optional.empty();
@@ -92,9 +126,43 @@ public class DisputeEvidenceService {
         String account = accounts.findByMerchantPubkey(merchantPubkey).orElseThrow().getStripeAccountId();
         Map<String, String> fields = new java.util.LinkedHashMap<>();
         pack.sections().forEach(s -> fields.put(s.stripeField(), s.text()));
+        String records = stallRecordsText(stallRecords,
+                purchases.findByPaymentIntentId(reference).map(StripePurchase::getCreatedAt).orElse(null));
+        if (records != null) {
+            fields.merge(Field.ACCESS_ACTIVITY_LOG.stripeName(), records, (a, b) -> a + "\n\n" + b);
+        }
         List<String> filled = stripe.prefillDisputeEvidence(account, pack.disputeId(), fields);
         List<String> kept = fields.keySet().stream().filter(f -> !filled.contains(f)).toList();
         return Optional.of(new PrefillResult(pack.disputeId(), filled, kept));
+    }
+
+    /** The stall's redemptions as text, oldest first, or null when there are none. */
+    String stallRecordsText(List<StallRedemption> redemptions, Instant paidAt) {
+        if (redemptions.isEmpty()) {
+            return null;
+        }
+        if (redemptions.size() > MAX_STALL_REDEMPTIONS) {
+            throw xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.stallRecordsInvalid(
+                    "At most " + MAX_STALL_REDEMPTIONS + " redemptions can be sent.");
+        }
+        Instant now = clock.instant();
+        for (StallRedemption r : redemptions) {
+            if (r == null || r.at() == null || r.at().isAfter(now.plusSeconds(300))
+                    || (paidAt != null && r.at().isBefore(paidAt.minusSeconds(300)))) {
+                throw xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.stallRecordsInvalid(
+                        "Each redemption needs a time between the payment and now.");
+            }
+            if (r.amount() == null || !AMOUNT.matcher(r.amount()).matches()) {
+                throw xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.stallRecordsInvalid(
+                        "Each redemption needs an amount such as \"£15.00\".");
+            }
+        }
+        StringBuilder text = new StringBuilder("Redemptions recorded by this business's own Imani wallet"
+                + " (its records, not the payment service's):");
+        redemptions.stream().sorted(java.util.Comparator.comparing(StallRedemption::at))
+                .forEach(r -> text.append("\n").append(WHEN.format(r.at())).append(": ").append(r.amount().strip())
+                        .append(" spent at this business"));
+        return text.toString();
     }
 
     /**

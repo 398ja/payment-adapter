@@ -69,6 +69,38 @@ class DisputeEvidencePrefillTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void addsTheStallsOwnRedemptionsToTheActivityLogLabelledAsTheirs() {
+        when(stripe.prefillDisputeEvidence(eq(ACCOUNT), eq("dp_1"), any())).thenReturn(List.of("access_activity_log"));
+        var later = new DisputeEvidenceService.StallRedemption(NOW.minusSeconds(3600), "£10.00");
+        var earlier = new DisputeEvidenceService.StallRedemption(NOW.minusSeconds(86400 * 2), "£15.00");
+
+        service.prefill(STALL, PI, List.of(later, earlier));
+
+        ArgumentCaptor<Map<String, String>> fields = ArgumentCaptor.forClass(Map.class);
+        verify(stripe).prefillDisputeEvidence(eq(ACCOUNT), eq("dp_1"), fields.capture());
+        String log = fields.getValue().get("access_activity_log");
+        assertThat(log).contains("Voucher v1 was issued", "this business's own Imani wallet",
+                "(its records, not the payment service's)");
+        assertThat(log.indexOf("£15.00 spent at this business")).isLessThan(log.indexOf("£10.00 spent at this business"));
+    }
+
+    @Test
+    void refusesRedemptionsThatCannotBeTrue() {
+        var future = new DisputeEvidenceService.StallRedemption(NOW.plusSeconds(86400), "£1.00");
+        var beforePayment = new DisputeEvidenceService.StallRedemption(NOW.minusSeconds(86400 * 20), "£1.00");
+        var script = new DisputeEvidenceService.StallRedemption(NOW.minusSeconds(60), "<script>");
+        var tooMany = java.util.Collections.nCopies(51, new DisputeEvidenceService.StallRedemption(NOW, "£1.00"));
+
+        for (var bad : List.of(List.of(future), List.of(beforePayment), List.of(script), tooMany)) {
+            assertThatThrownBy(() -> service.prefill(STALL, PI, bad)).isInstanceOfSatisfying(StripeConnectException.class,
+                    e -> assertThat(e.getCode()).isEqualTo(
+                            xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectExceptionCode.STALL_RECORDS_INVALID));
+        }
+        verify(stripe, org.mockito.Mockito.never()).prefillDisputeEvidence(any(), any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void stagesEverySectionOnTheStallsOwnDispute() {
         when(stripe.prefillDisputeEvidence(eq(ACCOUNT), eq("dp_1"), any()))
                 .thenReturn(List.of("uncategorized_text", "access_activity_log"));
