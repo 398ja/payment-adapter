@@ -12,6 +12,34 @@
 
 ### Added
 
+- **Dispute evidence prefill** (#353). `POST .../dispute-evidence/prefill` writes the pack into the blank
+  TEXT evidence fields of the stall's own open Stripe dispute with `submit=false`, so the stall reviews and submits
+  in Stripe. 409 `DISPUTE_NOT_OPEN` when the dispute is closed or overdue (fixed: it escaped as a 500). An optional
+  body `{"redemptions":[{"at","amount"}]}` carries the stall wallet's own redemption records, added to
+  `access_activity_log` labelled as the stall's records; at most 50, each between the payment and now (else 400
+  `STALL_RECORDS_INVALID`). Purchase state now carries
+  `dispute_reason`/`dispute_due_by` to the stall (never the holder) while a dispute is open, and the pack records
+  when the voucher was issued (`voucher_issued_at`, V31).
+- **Buyer identity in the dispute pack** (#353). With no stored email (app purchases, or a scrubbed gift email)
+  the pack reads the buyer email live from Stripe (the charge's billing email, the receipt email, then the
+  Checkout session's customer email) and stores nothing; with none it says so in the gaps. App purchases
+  (`delivery_kind` null or `self`) add `buyer_pubkey` and name the buyer's wallet in `access_activity_log` as
+  `npub… (hex …)`, plus `NIP-05 name x` when the caller passes a validated `buyer_nip05` (gifts never name the
+  recipient). The redemption gap now points to the wallet's records sent with prefill.
+- **Dispute evidence pack for stalls** (#353). `GET /api/v1/stripe/connect/accounts/{pk}/payments/{pi}/dispute-evidence`
+  (JSON) and `.../dispute-evidence.txt` (plain text, as a download) answer the stall's evidence for a disputed
+  card purchase, one section per Stripe evidence field (`receipt`, `access_activity_log`, `product_description`,
+  `service_date`, `refund_policy`, `customer_email_address`, `uncategorized_text`), ordered by the dispute
+  reason (`fraudulent`: 3D Secure first; `product_not_received`: delivery and use first; otherwise the product
+  and amount first), with the deadline and a list of what it cannot include. Only the owning stall's purchase
+  answers; anything else is 404. `charge.dispute.created` now records the dispute id, reason and
+  `evidence_details.due_by`, and `charge.succeeded` the card brand and last four (V31). Read-only: the stall
+  submits in its own Stripe dashboard.
+- **Gift buyer emails are held for card disputes** (#353, retention option a). The tracker's scrub and the
+  400-day backstop still clear every other personal field on schedule, but the buyer's email stays on the
+  purchase until `max(payment + 180 days, dispute closed)`, so a stall can answer a chargeback. A new
+  retention sweep releases it after that; the backstop skips a purchase whose dispute is still open. The Purchase
+  Draft's copy is cleared as before. Privacy policy updated to match (imani-www v1.6).
 - **PayPal instalment plans, mirroring Stripe's** ([ADR 0003](docs/adr/0003-paypal-instalment-plans.md)).
   `POST /api/v1/checkout/paypal/plan` (Stripe's plan body, refusals, codes and response) creates a product,
   billing plan (`total_cycles` = the fixed term) and subscription on the stall's own PayPal account and returns

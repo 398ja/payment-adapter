@@ -52,15 +52,21 @@ public class GiftDataRetention {
     }
 
     /** What one run changed, for the log and the tests. */
-    public record Result(int abandonedDrafts, int backstopPurchases, int backfilledDrafts) {
+    public record Result(int abandonedDrafts, int backstopPurchases, int backfilledDrafts, int releasedBuyerEmails) {
     }
 
-    /** Null every personal field of a gift purchase. The one list both scrub paths use. */
-    static void clearPersonalFields(StripePurchase row) {
+    /**
+     * Null every personal field of a gift purchase. The one list both scrub paths use. The buyer's
+     * email stays while {@link StripePurchase#isBuyerEmailHeld} (payment-adapter#353, option a); the
+     * release sweep clears it once the hold ends.
+     */
+    static void clearPersonalFields(StripePurchase row, Instant now) {
         row.setSealedSecret(null);
         row.setRecipientEmail(null);
         row.setGiftMessage(null);
-        row.setBuyerEmail(null);
+        if (!row.isBuyerEmailHeld(now)) {
+            row.setBuyerEmail(null);
+        }
         row.setSenderName(null);
     }
 
@@ -69,9 +75,10 @@ public class GiftDataRetention {
     public void scheduled() {
         try {
             Result r = run();
-            if (r.abandonedDrafts() + r.backstopPurchases() + r.backfilledDrafts() > 0) {
-                log.info("Gift data retention: {} abandoned drafts, {} purchases past the backstop, {} drafts backfilled",
-                        r.abandonedDrafts(), r.backstopPurchases(), r.backfilledDrafts());
+            if (r.abandonedDrafts() + r.backstopPurchases() + r.backfilledDrafts() + r.releasedBuyerEmails() > 0) {
+                log.info("Gift data retention: {} abandoned drafts, {} purchases past the backstop, {} drafts backfilled,"
+                        + " {} buyer emails released after the dispute hold",
+                        r.abandonedDrafts(), r.backstopPurchases(), r.backfilledDrafts(), r.releasedBuyerEmails());
             }
         } catch (RuntimeException e) {
             log.warn("Gift data retention failed: {}", e.getClass().getSimpleName());
@@ -83,7 +90,33 @@ public class GiftDataRetention {
         int abandoned = drafts == null ? 0 : drafts.scrubAbandoned(now.minus(abandonedDraftAge));
         int backstop = scrubPastBackstop(now);
         int backfilled = drafts == null ? 0 : drafts.scrubWherePurchaseScrubbed();
-        return new Result(abandoned, backstop, backfilled);
+        int released = releaseHeldBuyerEmails(now);
+        return new Result(abandoned, backstop, backfilled, released);
+    }
+
+    /**
+     * #353 option (a): buyer emails kept past the tracker's scrub for a possible dispute, now past
+     * {@code payment + 180 days} with no dispute open. Only rows the tracker has already scrubbed
+     * ({@code scrubbed_at} set); an unscrubbed row is the backstop's, as before.
+     */
+    private int releaseHeldBuyerEmails(Instant now) {
+        List<StripePurchase> due = purchases.findHeldBuyerEmailsToRelease(
+                now.minus(StripePurchase.BUYER_EMAIL_DISPUTE_HOLD), PageRequest.of(0, BACKSTOP_PAGE));
+        int done = 0;
+        for (StripePurchase row : due) {
+            if (row.isBuyerEmailHeld(now)) {
+                continue;
+            }
+            row.setBuyerEmail(null);
+            row.setUpdatedAt(now);
+            try {
+                purchases.save(row);
+                done++;
+            } catch (OptimisticLockingFailureException e) {
+                // Next run.
+            }
+        }
+        return done;
     }
 
     private int scrubPastBackstop(Instant now) {
@@ -101,7 +134,7 @@ public class GiftDataRetention {
     }
 
     private boolean scrubOne(StripePurchase row, Instant now) {
-        clearPersonalFields(row);
+        clearPersonalFields(row, now);
         row.setScrubbedAt(now);
         row.setUpdatedAt(now);
         try {

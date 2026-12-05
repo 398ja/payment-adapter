@@ -74,6 +74,21 @@ public class StripeWebhookPayload implements WebhookPayload {
     /** {@code charge.succeeded}: {@code frictionless} or {@code challenge}. */
     private String authenticationFlow;
 
+    /** {@code charge.succeeded}: {@code payment_method_details.card.brand} (#353). */
+    private String cardBrand;
+
+    /** {@code charge.succeeded}: {@code payment_method_details.card.last4} (#353). */
+    private String cardLast4;
+
+    /** {@code charge.dispute.*}: the dispute's own id ({@code dp_…}) (#353). */
+    private String disputeId;
+
+    /** {@code charge.dispute.*}: Stripe's {@code reason}, e.g. {@code fraudulent} (#353). */
+    private String disputeReason;
+
+    /** {@code charge.dispute.*}: {@code evidence_details.due_by}, the deadline to answer (#353). */
+    private Instant disputeEvidenceDueBy;
+
     @Override
     public String getIdempotencyKey() {
         return eventId;

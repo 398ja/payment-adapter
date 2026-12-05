@@ -268,6 +268,9 @@ public class PurchaseStateController {
      * @param status {@code REFUNDED}, {@code PARTLY_REFUNDED}, {@code DISPUTED} or {@code PAID}
      * @param at_risk an open early fraud warning (payment-adapter#351). Additive: {@code status} and
      *                {@code backed_minor} are unchanged by it, so an older wallet reads exactly what it did
+     * @param dispute_reason Stripe's dispute reason while a dispute is open, else null (#353)
+     * @param dispute_due_by the stall's deadline to submit evidence while a dispute is open, else null
+     *                       (#353): what the wallet's in-app deadline alert counts down to
      */
     public record PurchaseState(
             String voucher_id,
@@ -281,7 +284,9 @@ public class PurchaseStateController {
             long backed_minor,
             String status,
             Instant created_at,
-            boolean at_risk) {
+            boolean at_risk,
+            String dispute_reason,
+            Instant dispute_due_by) {
 
         static PurchaseState of(StripePurchase p) {
             long paid = p.getAmountMinor() == null ? 0 : p.getAmountMinor();
@@ -297,11 +302,14 @@ public class PurchaseStateController {
             } else {
                 status = "PAID";
             }
+            boolean open = p.getDisputeStatus() == StripePurchase.DisputeStatus.OPEN;
             return new PurchaseState(p.getVoucherId(), p.getPaymentIntentId(), p.getAmountMinor(),
                     p.getCurrency() == null ? null : p.getCurrency().toLowerCase(Locale.ROOT), refunded,
                     p.isDisputed(), p.getDisputeStatus() == null ? null : p.getDisputeStatus().name(),
                     p.getReversedAt(), backed, status, p.getCreatedAt(),
-                    !p.isDisputed() && refunded == 0 && p.hasOpenFraudWarning(Instant.now()));
+                    !p.isDisputed() && refunded == 0 && p.hasOpenFraudWarning(Instant.now()),
+                    open ? p.getDisputeReason() : null,
+                    open ? p.getDisputeEvidenceDueBy() : null);
         }
     }
 }

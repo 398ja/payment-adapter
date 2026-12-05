@@ -309,6 +309,21 @@ public class StripePurchase {
     @Column(name = "voucher_id")
     private String voucherId;
 
+    /** When the first voucher id was recorded: the coupon's minting, proof of delivery (V31, #353). */
+    @Column(name = "voucher_issued_at")
+    private Instant voucherIssuedAt;
+
+    /**
+     * Every discharge path records the minted coupon here, so the first one also stamps
+     * {@link #voucherIssuedAt} (#353). JPA reads the field directly, so loading a row never stamps it.
+     */
+    public void setVoucherId(String voucherId) {
+        if (this.voucherId == null && voucherId != null && !voucherId.isBlank() && voucherIssuedAt == null) {
+            this.voucherIssuedAt = Instant.now();
+        }
+        this.voucherId = voucherId;
+    }
+
     /**
      * Why this is not discharged yet, in words an operator can act on.
      *
@@ -371,6 +386,34 @@ public class StripePurchase {
         WON,
         /** Closed any other way: the money is gone, as for a refund. */
         LOST
+    }
+
+    /** Stripe's dispute id ({@code dp_…}) of the latest dispute (V31, #353). */
+    @Column(name = "dispute_id", length = 255)
+    private String disputeId;
+
+    /** Stripe's dispute {@code reason}, e.g. {@code fraudulent} (V31, #353). Orders the evidence pack. */
+    @Column(name = "dispute_reason", length = 64)
+    private String disputeReason;
+
+    /** {@code evidence_details.due_by}: the stall's deadline to answer the dispute (V31, #353). */
+    @Column(name = "dispute_evidence_due_by")
+    private Instant disputeEvidenceDueBy;
+
+    /**
+     * payment-adapter#353 retention option (a): the buyer's email is kept until
+     * {@code max(payment + 180 days, dispute closed)}, so a card dispute (filed up to 120 days after
+     * payment, sometimes later) can still be answered with it. Every other personal field is scrubbed
+     * on the tracker's schedule as before.
+     */
+    public static final java.time.Duration BUYER_EMAIL_DISPUTE_HOLD = java.time.Duration.ofDays(180);
+
+    /** Whether the buyer's email must be kept for a dispute right now (#353, option a). */
+    public boolean isBuyerEmailHeld(Instant now) {
+        if (disputeStatus == DisputeStatus.OPEN) {
+            return true;
+        }
+        return createdAt != null && now.isBefore(createdAt.plus(BUYER_EMAIL_DISPUTE_HOLD));
     }
 
     /** When the latest refund or dispute was recorded. */

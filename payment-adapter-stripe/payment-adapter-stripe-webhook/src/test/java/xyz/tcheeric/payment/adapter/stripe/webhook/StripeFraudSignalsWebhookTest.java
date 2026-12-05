@@ -196,6 +196,9 @@ class StripeFraudSignalsWebhookTest {
         assertEquals("2.2.0", saved.getThreeDSecureVersion());
         assertEquals("frictionless", saved.getAuthenticationFlow());
         assertTrue(saved.isLiabilityShifted());
+        // #353: which card paid, for the evidence pack.
+        assertEquals("visa", saved.getCardBrand());
+        assertEquals("3184", saved.getCardLast4());
         assertTrue(result.processed());
         assertEquals(1.0, registry.find("imani.payment.card.authentication").tag("result", "authenticated")
                 .counter().count());
@@ -237,6 +240,39 @@ class StripeFraudSignalsWebhookTest {
 
         assertThrows(WebhookProcessingException.class,
                 () -> handler.handle(parse(chargeSucceeded(ACCOUNT, "authenticated"))));
+    }
+
+    // #353: a dispute's id, reason and evidence deadline reach the listener from the dispute object.
+    @Test
+    void aDisputeCarriesItsReasonAndDeadline() throws Exception {
+        handler.setPurchaseListener(purchaseListener);
+        StripeWebhookPayload payload = parse("""
+                {"id":"evt_dp_1","type":"charge.dispute.created","created":1733300000,"livemode":false,
+                 "account":"%s","data":{"object":{"id":"dp_1Abc","object":"dispute","amount":2500,"currency":"gbp",
+                   "charge":"ch_purchase","payment_intent":"pi_purchase","reason":"fraudulent","status":"needs_response",
+                   "evidence_details":{"due_by":1734047999,"has_evidence":false,"submission_count":0}}}}
+                """.formatted(ACCOUNT));
+
+        assertEquals("dp_1Abc", payload.getDisputeId());
+        assertEquals("ch_purchase", payload.getChargeId());
+        handler.handle(payload);
+
+        ArgumentCaptor<StripePurchaseListener.ReversedPurchase> captor =
+                ArgumentCaptor.forClass(StripePurchaseListener.ReversedPurchase.class);
+        verify(purchaseListener).onPurchaseReversed(captor.capture());
+        StripePurchaseListener.ReversedPurchase r = captor.getValue();
+        assertTrue(r.disputed());
+        assertEquals("dp_1Abc", r.disputeId());
+        assertEquals("fraudulent", r.disputeReason());
+        assertEquals(java.time.Instant.ofEpochSecond(1734047999L), r.evidenceDueBy());
+    }
+
+    // A charge or a refund never carries dispute details, even though its object has an id.
+    @Test
+    void aChargeCarriesNoDisputeDetails() throws Exception {
+        StripeWebhookPayload payload = parse(chargeSucceeded(ACCOUNT, "authenticated"));
+        assertNull(payload.getDisputeId());
+        assertNull(payload.getDisputeEvidenceDueBy());
     }
 
     // Both new types are handled events, so the subscription check asks Stripe for them.

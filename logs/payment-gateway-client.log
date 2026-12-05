@@ -1,0 +1,132 @@
+2026-12-05T10:32:46.598Z INFO  o.h.validator.internal.util.Version - HV000001: Hibernate Validator 8.0.3.Final
+2026-12-05T10:32:46.732Z INFO  x.t.p.a.c.r.PaymentGatewaySpringApplication - Starting PaymentGatewaySpringApplication using Java 21.0.9 with PID 1310493 (/home/eric/IdeaProjects/payment-adapter/.wt/evidence/payment-adapter-core/payment-adapter-rest/target/payment-adapter-rest-0.32.0.jar started by eric in /home/eric/IdeaProjects/payment-adapter/.wt/evidence)
+2026-12-05T10:32:46.734Z INFO  x.t.p.a.c.r.PaymentGatewaySpringApplication - No active profile set, falling back to 1 default profile: "default"
+2026-12-05T10:32:48.590Z INFO  o.s.d.r.c.RepositoryConfigurationDelegate - Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-05T10:32:48.702Z INFO  o.s.d.r.c.RepositoryConfigurationDelegate - Finished Spring Data repository scanning in 96 ms. Found 18 JPA repository interfaces.
+2026-12-05T10:32:50.669Z INFO  o.s.b.w.e.tomcat.TomcatWebServer - Tomcat initialized with port 18081 (http)
+2026-12-05T10:32:50.733Z INFO  o.a.coyote.http11.Http11NioProtocol - Initializing ProtocolHandler ["http-nio-0.0.0.0-18081"]
+2026-12-05T10:32:50.737Z INFO  o.a.catalina.core.StandardService - Starting service [Tomcat]
+2026-12-05T10:32:50.738Z INFO  o.a.catalina.core.StandardEngine - Starting Servlet engine: [Apache Tomcat/10.1.59]
+2026-12-05T10:32:50.787Z INFO  o.a.c.c.C.[Tomcat].[localhost].[/] - Initializing Spring embedded WebApplicationContext
+2026-12-05T10:32:50.788Z INFO  o.s.b.w.s.c.ServletWebServerApplicationContext - Root WebApplicationContext: initialization completed in 3908 ms
+2026-12-05T10:32:50.816Z WARN  x.t.p.a.s.w.p.PurchaseApiTokenFilter - No purchase API token configured; /api/v1/purchases will refuse every request
+2026-12-05T10:32:50.817Z WARN  x.t.p.a.s.w.p.PurchaseApiTokenFilter - No purchase operator token configured; /api/v1/purchases/*/resolve will refuse every request
+2026-12-05T10:32:51.781Z INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
+2026-12-05T10:32:52.064Z INFO  com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@7c9ea1d0
+2026-12-05T10:32:52.068Z INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
+2026-12-05T10:32:52.126Z INFO  org.flywaydb.core.FlywayExecutor - Database: jdbc:postgresql://127.0.0.1:55541/payment_gateway (PostgreSQL 16.15)
+2026-12-05T10:32:52.217Z INFO  o.f.c.i.s.JdbcTableSchemaHistory - Schema history table "public"."flyway_schema_history" does not exist yet
+2026-12-05T10:32:52.222Z INFO  o.f.core.internal.command.DbValidate - Successfully validated 30 migrations (execution time 00:00.055s)
+2026-12-05T10:32:52.237Z INFO  org.flywaydb.core.Flyway - All configured schemas are empty; baseline operation skipped. A baseline or migration script with a lower version than the baseline version may execute if available. Check the Schemas parameter if this is not intended.
+2026-12-05T10:32:52.246Z INFO  o.f.c.i.s.JdbcTableSchemaHistory - Creating Schema History table "public"."flyway_schema_history" ...
+2026-12-05T10:32:52.341Z INFO  o.f.core.internal.command.DbMigrate - Current version of schema "public": << Empty Schema >>
+2026-12-05T10:32:52.357Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "1 - create cash invoice"
+2026-12-05T10:32:52.465Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "2 - create cash intent"
+2026-12-05T10:32:52.520Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "3 - create cash receipt"
+2026-12-05T10:32:52.561Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "4 - create stripe tables"
+2026-12-05T10:32:52.656Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "5 - extend connected stripe account"
+2026-12-05T10:32:52.679Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "6 - add quote created at"
+2026-12-05T10:32:52.684Z INFO  o.f.c.i.s.DefaultSqlScriptExecutor - DB: relation "quote" does not exist, skipping
+2026-12-05T10:32:52.703Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "7 - create stripe purchase"
+2026-12-05T10:32:52.740Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "8 - add purchase payment request"
+2026-12-05T10:32:52.759Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "9 - add purchase stall pubkey"
+2026-12-05T10:32:52.773Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "10 - purchase issued state"
+2026-12-05T10:32:52.776Z INFO  o.f.c.i.s.DefaultSqlScriptExecutor - +----------+
+| ?column? |
++----------+
+| 1        |
++----------+
+
+2026-12-05T10:32:52.795Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "11 - add quote mint notified at"
+2026-12-05T10:32:52.797Z INFO  o.f.c.i.s.DefaultSqlScriptExecutor - DB: relation "quote" does not exist, skipping
+2026-12-05T10:32:52.807Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "12 - add quote forward attempts"
+2026-12-05T10:32:52.809Z INFO  o.f.c.i.s.DefaultSqlScriptExecutor - DB: relation "quote" does not exist, skipping
+2026-12-05T10:32:52.810Z INFO  o.f.c.i.s.DefaultSqlScriptExecutor - DB: relation "quote" does not exist, skipping
+2026-12-05T10:32:52.820Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "13 - purchase claim lease"
+2026-12-05T10:32:52.835Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "14 - purchase one row per payment"
+2026-12-05T10:32:52.857Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "15 - webhook processing started at"
+2026-12-05T10:32:52.869Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "16 - purchase refunds and disputes"
+2026-12-05T10:32:52.885Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "17 - purchase needs attention"
+2026-12-05T10:32:52.901Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "18 - stripe reconcile cursor"
+2026-12-05T10:32:52.922Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "19 - purchase draft"
+2026-12-05T10:32:52.943Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "20 - purchase draft gift kind"
+2026-12-05T10:32:52.957Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "21 - stripe purchase gift outcome"
+2026-12-05T10:32:52.981Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "22 - stripe purchase dispute status"
+2026-12-05T10:32:53.002Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "23 - paypal card purchases"
+2026-12-05T10:32:53.049Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "24 - stripe connect oauth"
+2026-12-05T10:32:53.063Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "25 - stripe recurring plans"
+2026-12-05T10:32:53.090Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "26 - recurring plan reconciled at"
+2026-12-05T10:32:53.107Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "27 - stall instalment settings"
+2026-12-05T10:32:53.126Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "29 - card fraud signals"
+2026-12-05T10:32:53.143Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "30 - recurring plan processor"
+2026-12-05T10:32:53.154Z INFO  o.f.core.internal.command.DbMigrate - Migrating schema "public" to version "31 - dispute evidence"
+2026-12-05T10:32:53.168Z INFO  o.f.core.internal.command.DbMigrate - Successfully applied 30 migrations to schema "public", now at version v31 (execution time 00:00.438s)
+2026-12-05T10:32:53.278Z INFO  o.h.jpa.internal.util.LogHelper - HHH000204: Processing PersistenceUnitInfo [name: default]
+2026-12-05T10:32:53.339Z INFO  org.hibernate.Version - HHH000412: Hibernate ORM core version 6.6.53.Final
+2026-12-05T10:32:53.376Z INFO  o.h.c.i.RegionFactoryInitiator - HHH000026: Second-level cache disabled
+2026-12-05T10:32:53.743Z INFO  o.s.o.j.p.SpringPersistenceUnitInfo - No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-05T10:32:53.802Z WARN  org.hibernate.orm.deprecation - HHH90000025: PostgreSQLDialect does not need to be specified explicitly using 'hibernate.dialect' (remove the property setting and it will be selected by default)
+2026-12-05T10:32:53.818Z INFO  o.hibernate.orm.connections.pooling - HHH10001005: Database info:
+	Database JDBC URL [Connecting through datasource 'HikariDataSource (HikariPool-1)']
+	Database driver: undefined/unknown
+	Database version: 16.15
+	Autocommit mode: undefined/unknown
+	Isolation level: undefined/unknown
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-05T10:32:55.359Z INFO  o.h.e.t.j.p.i.JtaPlatformInitiator - HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-05T10:32:55.467Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.468Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_connected_paypal_account_merchant_pubkey" of relation "connected_paypal_account" does not exist, skipping
+2026-12-05T10:32:55.471Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.471Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_connected_paypal_account_merchant_id" of relation "connected_paypal_account" does not exist, skipping
+2026-12-05T10:32:55.475Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.476Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_connected_stripe_account_account_id" of relation "connected_stripe_account" does not exist, skipping
+2026-12-05T10:32:55.519Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.519Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_gatewaypayment_idempotency_key" of relation "payment" does not exist, skipping
+2026-12-05T10:32:55.534Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.534Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_stripe_reference_payment_intent_id" of relation "stripe_payment_reference" does not exist, skipping
+2026-12-05T10:32:55.537Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.537Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_stripe_reference_charge_id" of relation "stripe_payment_reference" does not exist, skipping
+2026-12-05T10:32:55.541Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - SQL Warning Code: 0, SQLState: 00000
+2026-12-05T10:32:55.541Z WARN  o.h.e.jdbc.spi.SqlExceptionHelper - constraint "idx_stripe_purchase_event_id" of relation "stripe_purchase" does not exist, skipping
+2026-12-05T10:32:55.558Z INFO  o.s.o.j.LocalContainerEntityManagerFactoryBean - Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-05T10:32:55.820Z INFO  o.s.d.j.r.query.QueryEnhancerFactory - Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-05T10:32:57.915Z WARN  x.t.p.a.s.w.p.PurchaseStateController - No purchase state read token configured; /api/v1/purchase-state/ref/* will refuse every request
+2026-12-05T10:32:57.916Z WARN  x.t.p.a.s.w.p.PurchaseStateController - No purchase state console token configured; console reads on /api/v1/purchase-state will refuse every request
+2026-12-05T10:32:57.954Z INFO  x.t.p.a.s.w.StripeWebhookHandler - StripeWebhookHandler loaded via SPI; repositories will be injected by Spring context
+2026-12-05T10:32:57.954Z INFO  x.t.p.a.webhook.core.WebhookRegistry - Registered webhook handler: type=stripe, class=xyz.tcheeric.payment.adapter.stripe.webhook.StripeWebhookHandler
+2026-12-05T10:32:57.959Z INFO  x.t.p.a.webhook.core.WebhookRegistry - Registered webhook handler: type=phoenixd, class=xyz.tcheeric.payment.adapter.ln.webhook.PhoenixWebhookHandler
+2026-12-05T10:32:57.959Z INFO  x.t.p.a.webhook.core.WebhookRegistry - Loaded 2 webhook handlers via ServiceLoader
+2026-12-05T10:32:57.959Z WARN  x.t.p.a.webhook.core.WebhookRegistry - Replaced existing handler for payment type: phoenixd
+2026-12-05T10:32:57.959Z INFO  x.t.p.a.l.w.PhoenixWebhookHandlerConfiguration - phoenixd_webhook_handler registered_with_mint_forwarder enabled=false
+2026-12-05T10:32:57.981Z INFO  x.t.p.a.s.w.StripeWebhookHandler - StripeWebhookHandler loaded via SPI; repositories will be injected by Spring context
+2026-12-05T10:32:57.981Z WARN  x.t.p.a.webhook.core.WebhookRegistry - Replaced existing handler for payment type: stripe
+2026-12-05T10:32:57.981Z INFO  x.t.p.a.s.w.StripeWebhookHandlerConfiguration - Registered Spring-wired StripeWebhookHandler with WebhookRegistry (replaces ServiceLoader stub)
+2026-12-05T10:32:58.187Z WARN  o.s.b.a.o.j.JpaBaseConfiguration$JpaWebConfiguration - spring.jpa.open-in-view is enabled by default. Therefore, database queries may be performed during view rendering. Explicitly configure spring.jpa.open-in-view to disable this warning
+2026-12-05T10:32:59.180Z INFO  o.s.b.a.e.web.EndpointLinksResolver - Exposing 4 endpoints beneath base path '/actuator'
+2026-12-05T10:32:59.258Z INFO  o.a.coyote.http11.Http11NioProtocol - Starting ProtocolHandler ["http-nio-0.0.0.0-18081"]
+2026-12-05T10:32:59.270Z INFO  o.s.b.w.e.tomcat.TomcatWebServer - Tomcat started on port 18081 (http) with context path '/'
+2026-12-05T10:32:59.293Z INFO  x.t.p.a.c.r.PaymentGatewaySpringApplication - Started PaymentGatewaySpringApplication in 13.322 seconds (process running for 14.739)
+2026-12-05T10:32:59.386Z WARN  x.t.p.a.s.g.w.WebhookSubscriptionCheck - [alert] Stripe webhook endpoint connect subscription not checked: no endpoint id configured, so its enabled_events cannot be checked
+2026-12-05T10:32:59.386Z WARN  x.t.p.a.s.g.w.WebhookSubscriptionCheck - [alert] Stripe webhook endpoint payments subscription not checked: no endpoint id configured, so its enabled_events cannot be checked
+2026-12-05T10:33:00.719Z INFO  o.a.c.c.C.[Tomcat].[localhost].[/] - Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-05T10:33:00.719Z INFO  o.s.web.servlet.DispatcherServlet - Initializing Servlet 'dispatcherServlet'
+2026-12-05T10:33:00.720Z INFO  o.s.web.servlet.DispatcherServlet - Completed initialization in 1 ms
+2026-12-05T10:37:49.510Z INFO  x.t.p.a.w.s.WebhookDispatcherServlet - WebhookDispatcherServlet initialized
+2026-12-05T10:37:49.511Z INFO  x.t.p.a.w.s.WebhookDispatcherServlet - Received webhook request: paymentType=stripe, remoteAddr=127.0.0.1
+2026-12-05T10:37:49.511Z INFO  x.t.p.a.w.core.WebhookDispatcher - Dispatching webhook: paymentType=stripe
+2026-12-05T10:37:49.606Z INFO  x.t.p.a.w.core.WebhookDispatcher - Webhook processed: paymentType=stripe, paymentId=pi_3UjGLfPxe21vws5z2QnhiJpS, processed=true, newState=PAID
+2026-12-05T10:37:49.606Z INFO  x.t.p.a.core.client.PaymentClient - Sending request: http://localhost:8080/payment/search/findByPaymentId?paymentId=pi_3UjGLfPxe21vws5z2QnhiJpS
+2026-12-05T10:37:49.644Z INFO  x.t.p.a.w.s.WebhookDispatcherServlet - Received webhook request: paymentType=stripe, remoteAddr=127.0.0.1
+2026-12-05T10:37:49.645Z INFO  x.t.p.a.w.core.WebhookDispatcher - Dispatching webhook: paymentType=stripe
+2026-12-05T10:37:49.659Z INFO  x.t.p.a.s.w.p.RecordingPurchaseListener - Purchase evt_seed_pi_3UjGLfPxe21vws5z2QnhiJpS disputed: status DISCHARGED, refunded null of 1500, disputed true
+2026-12-05T10:37:49.666Z INFO  x.t.p.a.w.core.WebhookDispatcher - Webhook processed: paymentType=stripe, paymentId=pi_3UjGLfPxe21vws5z2QnhiJpS, processed=true, newState=PAID
+2026-12-05T10:37:49.666Z INFO  x.t.p.a.core.client.PaymentClient - Sending request: http://localhost:8080/payment/search/findByPaymentId?paymentId=pi_3UjGLfPxe21vws5z2QnhiJpS
+2026-12-05T10:39:00.182Z INFO  x.t.p.a.w.s.WebhookDispatcherServlet - Received webhook request: paymentType=stripe, remoteAddr=127.0.0.1
+2026-12-05T10:39:00.182Z INFO  x.t.p.a.w.core.WebhookDispatcher - Dispatching webhook: paymentType=stripe
+2026-12-05T10:39:00.197Z INFO  x.t.p.a.w.core.WebhookDispatcher - Webhook processed: paymentType=stripe, paymentId=null, processed=true, newState=PENDING
+2026-12-05T10:40:25.739Z INFO  o.s.b.w.e.tomcat.GracefulShutdown - Commencing graceful shutdown. Waiting for active requests to complete
+2026-12-05T10:40:25.742Z INFO  o.s.b.w.e.tomcat.GracefulShutdown - Graceful shutdown complete
+2026-12-05T10:40:25.748Z INFO  o.s.o.j.LocalContainerEntityManagerFactoryBean - Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-05T10:40:25.750Z INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown initiated...
+2026-12-05T10:40:25.754Z INFO  com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Shutdown completed.

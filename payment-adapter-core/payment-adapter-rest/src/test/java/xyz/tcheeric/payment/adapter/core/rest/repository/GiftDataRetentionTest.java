@@ -116,9 +116,88 @@ class GiftDataRetentionTest {
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(controller, "setDrafts", drafts);
 
         assertThat(controller.scrub("evt_claimed", true).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        assertNoPersonalData(d.getId(), "evt_claimed");
+        // #353 option (a): everything goes except the buyer's email, held on the purchase for a dispute.
+        assertNoPersonalDataExceptHeldBuyerEmail(d.getId(), "evt_claimed");
         // Idempotent: the tracker's retry of a scrub that landed is fine.
         assertThat(controller.scrub("evt_claimed", true).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    private void assertNoPersonalDataExceptHeldBuyerEmail(UUID draftId, String eventId) {
+        em.clear();
+        PurchaseDraft d = drafts.findById(draftId).orElseThrow();
+        assertThat(d.getBuyerEmail()).isNull();
+        assertThat(d.getRecipientEmail()).isNull();
+        StripePurchase p = purchases.findByEventId(eventId).orElseThrow();
+        assertThat(p.getBuyerEmail()).isEqualTo("ann@example.com");
+        assertThat(p.getRecipientEmail()).isNull();
+        assertThat(p.getGiftMessage()).isNull();
+        assertThat(p.getSenderName()).isNull();
+        assertThat(p.getSealedSecret()).isNull();
+    }
+
+    private void trackerScrubbed(String eventId, Instant at, StripePurchase.DisputeStatus dispute) {
+        StripePurchase p = purchases.findByEventId(eventId).orElseThrow();
+        p.setRecipientEmail(null);
+        p.setGiftMessage(null);
+        p.setSenderName(null);
+        p.setScrubbedAt(at);
+        p.setDisputeStatus(dispute);
+        p.setDisputed(dispute == StripePurchase.DisputeStatus.OPEN);
+        purchases.save(p);
+        em.flush();
+        em.clear();
+    }
+
+    // #353 (a): a held buyer email is released once the purchase is 180 days old with no dispute open.
+    @Test
+    void aHeldBuyerEmailIsReleasedAfterTheDisputeWindow() {
+        PurchaseDraft d1 = draft(NOW.minus(Duration.ofDays(200)), NOW.minus(Duration.ofDays(200)));
+        purchase("evt_old_held", d1, NOW.minus(Duration.ofDays(181)), null, null);
+        trackerScrubbed("evt_old_held", NOW.minus(Duration.ofDays(160)), null);
+        PurchaseDraft d2 = draft(NOW.minus(Duration.ofDays(100)), NOW.minus(Duration.ofDays(100)));
+        purchase("evt_young_held", d2, NOW.minus(Duration.ofDays(100)), null, null);
+        trackerScrubbed("evt_young_held", NOW.minus(Duration.ofDays(80)), null);
+        PurchaseDraft d3 = draft(NOW.minus(Duration.ofDays(200)), NOW.minus(Duration.ofDays(200)));
+        purchase("evt_lost_dispute", d3, NOW.minus(Duration.ofDays(190)), null, null);
+        trackerScrubbed("evt_lost_dispute", NOW.minus(Duration.ofDays(170)), StripePurchase.DisputeStatus.LOST);
+
+        assertThat(retention().run().releasedBuyerEmails()).isEqualTo(2);
+        em.flush();
+        em.clear();
+        assertThat(purchases.findByEventId("evt_old_held").orElseThrow().getBuyerEmail()).isNull();
+        assertThat(purchases.findByEventId("evt_lost_dispute").orElseThrow().getBuyerEmail()).isNull();
+        assertThat(purchases.findByEventId("evt_young_held").orElseThrow().getBuyerEmail()).isEqualTo("ann@example.com");
+    }
+
+    // #353 (a): an open dispute keeps the buyer email past 180 days, and the 400-day backstop leaves it too.
+    @Test
+    void anOpenDisputeHoldsTheBuyerEmailUntilItCloses() {
+        PurchaseDraft d1 = draft(NOW.minus(Duration.ofDays(300)), NOW.minus(Duration.ofDays(300)));
+        purchase("evt_open_dispute", d1, NOW.minus(Duration.ofDays(250)), null, null);
+        trackerScrubbed("evt_open_dispute", NOW.minus(Duration.ofDays(230)), StripePurchase.DisputeStatus.OPEN);
+        PurchaseDraft d2 = draft(NOW.minus(Duration.ofDays(500)), NOW.minus(Duration.ofDays(500)));
+        purchase("evt_open_old", d2, NOW.minus(Duration.ofDays(415)), null, null);
+        StripePurchase old = purchases.findByEventId("evt_open_old").orElseThrow();
+        old.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
+        old.setDisputed(true);
+        purchases.save(old);
+        em.flush();
+
+        GiftDataRetention.Result r = retention().run();
+
+        assertThat(r.releasedBuyerEmails()).isZero();
+        assertThat(r.backstopPurchases()).isZero();
+        em.flush();
+        em.clear();
+        assertThat(purchases.findByEventId("evt_open_dispute").orElseThrow().getBuyerEmail()).isEqualTo("ann@example.com");
+        assertThat(purchases.findByEventId("evt_open_old").orElseThrow().getBuyerEmail()).isEqualTo("ann@example.com");
+
+        StripePurchase closed = purchases.findByEventId("evt_open_dispute").orElseThrow();
+        closed.setDisputeStatus(StripePurchase.DisputeStatus.WON);
+        closed.setDisputed(false);
+        purchases.save(closed);
+        em.flush();
+        assertThat(retention().run().releasedBuyerEmails()).isEqualTo(1);
     }
 
     @Test
@@ -162,7 +241,7 @@ class GiftDataRetentionTest {
         assertThat(purchases.findByEventId("evt_young_voucher").orElseThrow().getBuyerEmail()).isEqualTo("ann@example.com");
         assertThat(purchases.findByEventId("evt_live_code").orElseThrow().getBuyerEmail()).isEqualTo("ann@example.com");
         // A second run finds nothing left.
-        assertThat(retention().run()).isEqualTo(new GiftDataRetention.Result(0, 0, 0));
+        assertThat(retention().run()).isEqualTo(new GiftDataRetention.Result(0, 0, 0, 0));
     }
 
     @Test

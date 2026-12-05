@@ -395,7 +395,8 @@ public class PurchaseController {
      * {@code all=false} drops only the sealed secret (after the claim email is accepted);
      * {@code all=true} also drops the recipient's email, the message and the buyer's email
      * (after the claim window, or a take-back), and the same fields on the gift's Purchase Draft
-     * (imani-wallet#570), so no table keeps either address once the tracker is done.
+     * (imani-wallet#570). The buyer's email alone stays on the purchase while a card dispute could
+     * still need it (payment-adapter#353: payment + 180 days, or longer while a dispute is open).
      */
     @PostMapping("/{eventId}/scrub")
     public ResponseEntity<Void> scrub(@PathVariable String eventId,
@@ -407,7 +408,7 @@ public class PurchaseController {
         StripePurchase row = found.get();
         row.setSealedSecret(null);
         if (all) {
-            GiftDataRetention.clearPersonalFields(row);
+            GiftDataRetention.clearPersonalFields(row, Instant.now());
         }
         row.setScrubbedAt(Instant.now());
         row.setUpdatedAt(Instant.now());

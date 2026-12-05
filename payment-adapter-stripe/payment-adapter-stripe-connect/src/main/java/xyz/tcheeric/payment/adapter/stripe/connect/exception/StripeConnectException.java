@@ -33,6 +33,19 @@ public class StripeConnectException extends RuntimeException {
         return status;
     }
 
+    /** #353: the redemptions the stall's wallet sent with a prefill are not well formed. */
+    public static StripeConnectException stallRecordsInvalid(String why) {
+        return new StripeConnectException(StripeConnectExceptionCode.STALL_RECORDS_INVALID, HttpStatus.BAD_REQUEST, why);
+    }
+
+    /** #353: Stripe would refuse the evidence, or no dispute is recorded to send it to. */
+    public static StripeConnectException disputeNotOpen(String why) {
+        return new StripeConnectException(
+                StripeConnectExceptionCode.DISPUTE_NOT_OPEN,
+                HttpStatus.CONFLICT,
+                why);
+    }
+
     public static StripeConnectException connectDisabled() {
         return new StripeConnectException(
                 StripeConnectExceptionCode.CONNECT_DISABLED,
