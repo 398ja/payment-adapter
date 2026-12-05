@@ -239,6 +239,47 @@ public class StripeSdkConnectClient implements StripeConnectClient {
         }
     }
 
+    @Override
+    public java.util.Optional<String> paymentEmail(String stripeAccountId, String paymentIntentId) {
+        com.stripe.net.RequestOptions options = gatewayProperties.requestOptions()
+                .setApiKey(gatewayProperties.getSecretKey())
+                .setStripeAccount(stripeAccountId)
+                .setConnectTimeout(5_000)
+                .setReadTimeout(10_000)
+                .setMaxNetworkRetries(1)
+                .build();
+        try {
+            com.stripe.model.PaymentIntent pi = com.stripe.model.PaymentIntent.retrieve(paymentIntentId,
+                    java.util.Map.of("expand", java.util.List.of("latest_charge")), options);
+            com.stripe.model.Charge charge = pi.getLatestChargeObject();
+            java.util.Optional<String> found = firstEmail(
+                    charge == null || charge.getBillingDetails() == null ? null : charge.getBillingDetails().getEmail(),
+                    charge == null ? null : charge.getReceiptEmail(),
+                    pi.getReceiptEmail());
+            if (found.isPresent()) {
+                return found;
+            }
+            var sessions = com.stripe.model.checkout.Session.list(
+                    java.util.Map.of("payment_intent", paymentIntentId, "limit", 1), options).getData();
+            return sessions.isEmpty() || sessions.get(0).getCustomerDetails() == null
+                    ? java.util.Optional.empty()
+                    : firstEmail(sessions.get(0).getCustomerDetails().getEmail());
+        } catch (StripeException e) {
+            logStripeFailure("payment_email", e);
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** The first value that looks like an email, trimmed. */
+    static java.util.Optional<String> firstEmail(String... candidates) {
+        for (String c : candidates) {
+            if (c != null && c.strip().length() <= 320 && c.strip().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+                return java.util.Optional.of(c.strip());
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
     /** The text the dispute already holds in the fields the pack fills. */
     static java.util.Map<String, String> currentText(com.stripe.model.Dispute.Evidence e) {
         java.util.Map<String, String> out = new java.util.HashMap<>();

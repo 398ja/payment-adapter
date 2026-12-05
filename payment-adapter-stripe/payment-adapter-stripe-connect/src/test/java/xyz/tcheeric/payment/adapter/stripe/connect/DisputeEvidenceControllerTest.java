@@ -33,15 +33,15 @@ class DisputeEvidenceControllerTest {
 
     @Test
     void aMalformedPubkeyIsABadRequestAndNeverReadsAnything() {
-        assertThatThrownBy(() -> controller.pack("A".repeat(64), "pi_1"))
+        assertThatThrownBy(() -> controller.pack("A".repeat(64), "pi_1", null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
         verify(service, never()).prepare(anyString(), anyString());
     }
 
     @Test
     void anotherStallsPurchaseIsNotFound() {
-        when(service.prepare(STALL, "pi_1")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> controller.pack(STALL, "pi_1"))
+        when(service.prepare(STALL, "pi_1", null)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> controller.pack(STALL, "pi_1", null))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
     }
 
@@ -49,13 +49,14 @@ class DisputeEvidenceControllerTest {
     void answersTheTextBlockAsADownload() {
         DisputeEvidencePack pack = new DisputeEvidencePack("pi_1", "dp_1", "fraudulent", "open", null, false,
                 List.of(), "Dispute evidence for pi_1\n", List.of());
-        when(service.prepare(STALL, "pi_1")).thenReturn(Optional.of(pack));
+        when(service.prepare(STALL, "pi_1", null)).thenReturn(Optional.of(pack));
+        when(service.prepare(STALL, "pi_1", "ana@imani.casa")).thenReturn(Optional.of(pack));
 
-        ResponseEntity<String> text = controller.text(STALL, "pi_1");
+        ResponseEntity<String> text = controller.text(STALL, "pi_1", "ana@imani.casa");
 
         assertThat(text.getBody()).isEqualTo("Dispute evidence for pi_1\n");
         assertThat(text.getHeaders().getFirst("Content-Disposition")).contains("dispute-evidence-pi_1.txt");
-        assertThat(controller.pack(STALL, "pi_1")).isSameAs(pack);
+        assertThat(controller.pack(STALL, "pi_1", null)).isSameAs(pack);
     }
 
     @Test
@@ -63,18 +64,18 @@ class DisputeEvidenceControllerTest {
         var staged = new DisputeEvidenceService.PrefillResult("dp_1", List.of("uncategorized_text"), List.of());
         var records = new DisputeEvidenceService.PrefillRequest(List.of(
                 new DisputeEvidenceService.StallRedemption(java.time.Instant.parse("2026-12-04T10:00:00Z"), "£15.00")));
-        when(service.prefill(STALL, "pi_1", records.redemptions())).thenReturn(Optional.of(staged));
-        when(service.prefill(STALL, "pi_2", null)).thenReturn(Optional.empty());
+        when(service.prefill(STALL, "pi_1", records.redemptions(), "ana@imani.casa")).thenReturn(Optional.of(staged));
+        when(service.prefill(STALL, "pi_2", null, null)).thenReturn(Optional.empty());
 
-        assertThat(controller.prefill(STALL, "pi_1", records)).isSameAs(staged);
-        assertThatThrownBy(() -> controller.prefill(STALL, "pi_2", null)).hasMessageContaining("404");
-        assertThatThrownBy(() -> controller.prefill("nope", "pi_1", null)).hasMessageContaining("400");
+        assertThat(controller.prefill(STALL, "pi_1", records, "ana@imani.casa")).isSameAs(staged);
+        assertThatThrownBy(() -> controller.prefill(STALL, "pi_2", null, null)).hasMessageContaining("404");
+        assertThatThrownBy(() -> controller.prefill("nope", "pi_1", null, null)).hasMessageContaining("400");
     }
 
     // Through Spring MVC with the real advice: a closed dispute is 409 with its code, never a 500.
     @Test
     void aClosedDisputeIsAConflictWithItsCodeOverHttp() throws Exception {
-        when(service.prefill(STALL, "pi_1", null)).thenThrow(
+        when(service.prefill(STALL, "pi_1", null, null)).thenThrow(
                 xyz.tcheeric.payment.adapter.stripe.connect.exception.StripeConnectException.disputeNotOpen(
                         "The dispute is lost and no longer takes evidence."));
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
@@ -97,7 +98,7 @@ class DisputeEvidenceControllerTest {
     @Test
     void isRefusedWhenConnectIsOff() {
         props.setEnabled(false);
-        assertThatThrownBy(() -> controller.pack(STALL, "pi_1")).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> controller.pack(STALL, "pi_1", null)).isInstanceOf(RuntimeException.class);
         verify(service, never()).prepare(anyString(), anyString());
     }
 }

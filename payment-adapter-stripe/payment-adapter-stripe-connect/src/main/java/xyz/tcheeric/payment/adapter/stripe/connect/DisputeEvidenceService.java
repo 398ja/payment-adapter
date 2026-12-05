@@ -106,8 +106,14 @@ public class DisputeEvidenceService {
      *         future time, a time before the payment, or an amount that is not plain money text
      */
     public Optional<PrefillResult> prefill(String merchantPubkey, String reference, List<StallRedemption> redemptions) {
+        return prefill(merchantPubkey, reference, redemptions, null);
+    }
+
+    /** As above, naming the buyer's NIP-05 (see {@link #prepare(String, String, String)}). */
+    public Optional<PrefillResult> prefill(String merchantPubkey, String reference, List<StallRedemption> redemptions,
+            String buyerNip05) {
         List<StallRedemption> stallRecords = redemptions == null ? List.of() : redemptions;
-        Optional<DisputeEvidencePack> found = prepare(merchantPubkey, reference);
+        Optional<DisputeEvidencePack> found = prepare(merchantPubkey, reference, buyerNip05);
         if (found.isEmpty()) {
             return Optional.empty();
         }
@@ -172,6 +178,18 @@ public class DisputeEvidenceService {
      *         answers 404 either way, so another stall's purchase is indistinguishable from none
      */
     public Optional<DisputeEvidencePack> prepare(String merchantPubkey, String reference) {
+        return prepare(merchantPubkey, reference, null);
+    }
+
+    private static final java.util.regex.Pattern NIP05 =
+            java.util.regex.Pattern.compile("[a-z0-9._-]{1,64}@[a-z0-9.-]{1,253}\\.[a-z]{2,63}");
+
+    /**
+     * As {@link #prepare(String, String)}, with the buyer's NIP-05 name when merchant-service found one
+     * for the pack's {@code buyer_pubkey}. Used only for a purchase made in the Imani app (the buyer's
+     * own wallet key is known) and only when it is a well-formed lowercase name; otherwise ignored.
+     */
+    public Optional<DisputeEvidencePack> prepare(String merchantPubkey, String reference, String buyerNip05) {
         if (reference == null || !reference.matches("pi_[A-Za-z0-9_]{1,250}")) {
             return Optional.empty();
         }
@@ -183,10 +201,32 @@ public class DisputeEvidenceService {
         return purchases.findByPaymentIntentId(reference)
                 .filter(p -> account.get().equals(p.getConnectedAccountId()))
                 .map(p -> assemble(p, authentications == null ? null
-                        : authentications.findById(reference).orElse(null)));
+                        : authentications.findById(reference).orElse(null), account.get(), buyerNip05));
     }
 
     DisputeEvidencePack assemble(StripePurchase p, StripeChargeAuthentication auth) {
+        return assemble(p, auth, null, null);
+    }
+
+    /**
+     * The buyer's own wallet key, for a purchase made in the Imani app (no gift delivery: the voucher
+     * went to the buyer). Null for a gift, where the recipient is someone else.
+     */
+    static String buyerKey(StripePurchase p) {
+        String kind = p.getDeliveryKind();
+        boolean ownWallet = kind == null || "self".equalsIgnoreCase(kind);
+        String key = p.getRecipientPubkey();
+        return ownWallet && key != null && key.matches("[0-9a-fA-F]{64}") ? key.toLowerCase(Locale.ROOT) : null;
+    }
+
+    /**
+     * @param account    the stall's Stripe account, to read the buyer's email from the payment when Imani
+     *                   holds none; null skips Stripe
+     * @param buyerNip05 see {@link #prepare(String, String, String)}
+     */
+    DisputeEvidencePack assemble(StripePurchase p, StripeChargeAuthentication auth, String account, String buyerNip05) {
+        String buyer = buyerKey(p);
+        String nip05 = buyer != null && buyerNip05 != null && NIP05.matcher(buyerNip05).matches() ? buyerNip05 : null;
         Instant now = clock.instant();
         List<String> gaps = new ArrayList<>();
         Map<Field, String> text = new EnumMap<>(Field.class);
@@ -204,7 +244,11 @@ public class DisputeEvidenceService {
         }
 
         String payment = receipt(p, auth, money, gaps);
-        text.put(Field.ACCESS_ACTIVITY_LOG, activity(p, gaps));
+        text.put(Field.ACCESS_ACTIVITY_LOG, activity(p, gaps)
+                + (buyer == null ? "" : " The buyer paid in the Imani app from their own wallet, whose Nostr public key is "
+                        + Npub.of(buyer) + " (hex " + buyer + ")"
+                        + (nip05 == null ? "" : ", NIP-05 name " + nip05)
+                        + "; the voucher was delivered to that wallet."));
 
         text.put(Field.REFUND_POLICY_DISCLOSURE, "Refunds are made when the voucher is returned unspent, so the value cannot be"
                 + " both kept and refunded."
@@ -214,18 +258,26 @@ public class DisputeEvidenceService {
         gaps.add("Attach the voucher terms the buyer saw at checkout as the refund policy file: Imani does not yet"
                 + " keep a copy of the terms in force at the time of sale.");
 
-        if (p.getBuyerEmail() != null) {
-            text.put(Field.CUSTOMER_EMAIL_ADDRESS, p.getBuyerEmail());
+        // Imani's copy (a gift's sender email) first; otherwise the email the buyer gave Stripe for this
+        // payment, read now from the stall's own account and not stored (an app purchase, or a scrubbed gift).
+        Optional<String> email = Optional.ofNullable(p.getBuyerEmail());
+        if (email.isEmpty() && stripe != null && account != null) {
+            email = stripe.paymentEmail(account, p.getPaymentIntentId());
+        }
+        if (email.isPresent()) {
+            text.put(Field.CUSTOMER_EMAIL_ADDRESS, email.get());
         } else if (p.getScrubbedAt() != null) {
             gaps.add("The buyer's email was deleted on " + DAY.format(p.getScrubbedAt())
                     + " under Imani's data retention; use the email on the payment in your Stripe dashboard.");
+        } else {
+            gaps.add("No buyer email was found on this payment; if your Stripe dashboard shows one, add it.");
         }
 
         // Stripe's receipt is a file field, so the payment and its card authentication lead the free text.
         text.put(Field.UNCATEGORIZED_TEXT, "Payment and card authentication: " + payment + "\n\nTimeline:\n"
                 + timeline(p, auth));
-        gaps.add("Redemption detail at the mint (when and where the voucher was spent) is not held by the payment"
-                + " service; add it from your own records if the buyer used the voucher with you.");
+        gaps.add("The payment service does not see when the voucher was spent. If the buyer spent it with you,"
+                + " your Imani wallet's records of those payments are added when you send this to Stripe from the app.");
 
         List<Section> sections = new ArrayList<>();
         for (Field f : order(p.getDisputeReason())) {
@@ -237,7 +289,7 @@ public class DisputeEvidenceService {
         Instant due = p.getDisputeEvidenceDueBy();
         return new DisputeEvidencePack(p.getPaymentIntentId(), p.getDisputeId(), p.getDisputeReason(),
                 p.getDisputeStatus() == null ? null : p.getDisputeStatus().name().toLowerCase(Locale.ROOT),
-                due, due != null && !now.isBefore(due), sections, plainText(p, due, sections, gaps), gaps);
+                due, due != null && !now.isBefore(due), sections, plainText(p, due, sections, gaps), gaps, buyer);
     }
 
     /** The strongest evidence for the reason first (#353). */

@@ -95,7 +95,8 @@ class DisputeEvidenceServiceTest {
         assertThat(fields(pack)).startsWith("uncategorized_text", "access_activity_log", "customer_email_address");
         assertThat(text(pack, "uncategorized_text")).contains("visa ending 3184", "3D Secure 2.2.0 (challenge)",
                 "liability to the card issuer", "GBP 25.00");
-        assertThat(text(pack, "access_activity_log")).contains("bbbbbbbb…bbbb").doesNotContain("b".repeat(20));
+        // An app purchase: the buyer's own key in full, as the owner asked (npub, then hex).
+        assertThat(text(pack, "access_activity_log")).contains("(hex " + "b".repeat(64) + ")");
         assertThat(pack.reason()).isEqualTo("fraudulent");
         assertThat(pack.disputeId()).isEqualTo("dp_1");
         assertThat(pack.overdue()).isFalse();
@@ -155,12 +156,15 @@ class DisputeEvidenceServiceTest {
         row.setRecipientPubkey(null);
 
         DisputeEvidencePack pack = service.prepare(STALL, PI).orElseThrow();
+        assertThat(pack.buyerPubkey()).isNull();
 
         assertThat(fields(pack)).doesNotContain("customer_email_address");
         assertThat(pack.gaps()).anyMatch(g -> g.contains("deleted on 2026-11-20"))
                 .anyMatch(g -> g.contains("No card authentication record"))
                 .anyMatch(g -> g.contains("Nothing was delivered yet"))
-                .anyMatch(g -> g.contains("voucher terms"));
+                .anyMatch(g -> g.contains("voucher terms"))
+                .anyMatch(g -> g.contains("wallet's records of those payments are added"))
+                .noneMatch(g -> g.contains("not held"));
         assertThat(pack.plainText()).contains("## Not included, add it yourself");
         assertThat(pack.plainText()).doesNotContain("buyer@example.invalid");
     }
@@ -199,6 +203,82 @@ class DisputeEvidenceServiceTest {
         assertThat(DisputeEvidenceService.money(2500L, "gbp")).isEqualTo("GBP 25.00");
         assertThat(DisputeEvidenceService.money(2500L, "jpy")).isEqualTo("JPY 2500");
         assertThat(DisputeEvidenceService.money(null, "gbp")).isEqualTo("an unrecorded amount");
+    }
+
+    // An app purchase holds no email: the one the buyer gave Stripe is read from the stall's own account.
+    @Test
+    void anAppPurchaseTakesTheBuyersEmailFromStripeWithoutStoringIt() {
+        StripeConnectClient stripe = org.mockito.Mockito.mock(StripeConnectClient.class);
+        when(stripe.paymentEmail(ACCOUNT, PI)).thenReturn(Optional.of("payer@example.invalid"));
+        DisputeEvidenceService withStripe = new DisputeEvidenceService(accounts, purchases, authentications,
+                Clock.fixed(NOW, ZoneOffset.UTC), stripe);
+        row.setBuyerEmail(null);
+
+        DisputeEvidencePack pack = withStripe.prepare(STALL, PI).orElseThrow();
+
+        assertThat(text(pack, "customer_email_address")).isEqualTo("payer@example.invalid");
+        assertThat(row.getBuyerEmail()).isNull();
+        org.mockito.Mockito.verify(purchases, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    // Imani's own copy (a gift sender's email) wins, and Stripe is not asked.
+    @Test
+    void aStoredEmailIsUsedWithoutAskingStripe() {
+        StripeConnectClient stripe = org.mockito.Mockito.mock(StripeConnectClient.class);
+        DisputeEvidenceService withStripe = new DisputeEvidenceService(accounts, purchases, authentications,
+                Clock.fixed(NOW, ZoneOffset.UTC), stripe);
+
+        assertThat(text(withStripe.prepare(STALL, PI).orElseThrow(), "customer_email_address"))
+                .isEqualTo("buyer@example.invalid");
+        org.mockito.Mockito.verifyNoInteractions(stripe);
+    }
+
+    // Retention deleted Imani's copy, Stripe still has one: it is used. Neither: the gap says where to look.
+    @Test
+    void aScrubbedEmailFallsBackToStripeAndNoEmailIsNamedAsAGap() {
+        StripeConnectClient stripe = org.mockito.Mockito.mock(StripeConnectClient.class);
+        DisputeEvidenceService withStripe = new DisputeEvidenceService(accounts, purchases, authentications,
+                Clock.fixed(NOW, ZoneOffset.UTC), stripe);
+        row.setBuyerEmail(null);
+        row.setScrubbedAt(Instant.parse("2026-11-20T00:00:00Z"));
+        when(stripe.paymentEmail(ACCOUNT, PI)).thenReturn(Optional.of("payer@example.invalid"));
+        assertThat(text(withStripe.prepare(STALL, PI).orElseThrow(), "customer_email_address"))
+                .isEqualTo("payer@example.invalid");
+
+        row.setScrubbedAt(null);
+        when(stripe.paymentEmail(ACCOUNT, PI)).thenReturn(Optional.empty());
+        DisputeEvidencePack none = withStripe.prepare(STALL, PI).orElseThrow();
+        assertThat(fields(none)).doesNotContain("customer_email_address");
+        assertThat(none.gaps()).anyMatch(g -> g.contains("No buyer email was found"));
+    }
+
+    // An app purchase names the buyer's own wallet key as an npub, and the NIP-05 name merchant-service found.
+    @Test
+    void anAppPurchaseNamesTheBuyersNpubAndNip05() {
+        row.setRecipientPubkey("3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d");
+
+        DisputeEvidencePack pack = service.prepare(STALL, PI, "ana@imani.casa").orElseThrow();
+
+        assertThat(pack.buyerPubkey()).isEqualTo("3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d");
+        assertThat(text(pack, "access_activity_log")).contains(
+                "npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6"
+                        + " (hex 3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d)",
+                ", NIP-05 name ana@imani.casa");
+        // A malformed name is dropped, the key stays.
+        assertThat(text(service.prepare(STALL, PI, "Ana <x>@imani.casa").orElseThrow(), "access_activity_log"))
+                .contains("npub180cvv").doesNotContain("NIP-05");
+    }
+
+    // A gift's recipient is someone else: no buyer key, so no npub and no NIP-05.
+    @Test
+    void aGiftNamesNoBuyerIdentity() {
+        row.setDeliveryKind("handle");
+
+        DisputeEvidencePack pack = service.prepare(STALL, PI, "ana@imani.casa").orElseThrow();
+
+        assertThat(pack.buyerPubkey()).isNull();
+        assertThat(text(pack, "access_activity_log")).doesNotContain("npub1", "NIP-05")
+                .contains("bbbbbbbb…bbbb").doesNotContain("b".repeat(20));
     }
 
     // Works without the authentication repository (a deployment without #352's table wired).

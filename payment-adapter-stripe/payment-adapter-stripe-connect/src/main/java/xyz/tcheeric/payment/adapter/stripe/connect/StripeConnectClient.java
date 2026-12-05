@@ -61,4 +61,14 @@ public interface StripeConnectClient {
             java.util.Map<String, String> evidence) {
         throw new UnsupportedOperationException("dispute evidence prefill is not supported by this client");
     }
+
+    /**
+     * #353: the email the buyer gave Stripe for a payment on the stall's own account (the card's
+     * billing email, the receipt email, or the one typed on the Checkout page), read on demand and
+     * never stored. Empty when Stripe holds none or could not be asked: the pack then says where to
+     * find it, so a Stripe blip never blocks the pack.
+     */
+    default java.util.Optional<String> paymentEmail(String stripeAccountId, String paymentIntentId) {
+        return java.util.Optional.empty();
+    }
 }

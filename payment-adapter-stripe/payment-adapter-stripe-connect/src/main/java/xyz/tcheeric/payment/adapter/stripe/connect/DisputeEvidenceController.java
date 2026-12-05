@@ -31,14 +31,16 @@ public class DisputeEvidenceController {
 
     @GetMapping(value = "/accounts/{merchantPubkey}/payments/{reference}/dispute-evidence",
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public DisputeEvidencePack pack(@PathVariable String merchantPubkey, @PathVariable String reference) {
-        return find(merchantPubkey, reference);
+    public DisputeEvidencePack pack(@PathVariable String merchantPubkey, @PathVariable String reference,
+            @org.springframework.web.bind.annotation.RequestParam(value = "buyer_nip05", required = false) String buyerNip05) {
+        return find(merchantPubkey, reference, buyerNip05);
     }
 
     @GetMapping(value = "/accounts/{merchantPubkey}/payments/{reference}/dispute-evidence.txt",
             produces = MediaType.TEXT_PLAIN_VALUE)
-    public ResponseEntity<String> text(@PathVariable String merchantPubkey, @PathVariable String reference) {
-        DisputeEvidencePack pack = find(merchantPubkey, reference);
+    public ResponseEntity<String> text(@PathVariable String merchantPubkey, @PathVariable String reference,
+            @org.springframework.web.bind.annotation.RequestParam(value = "buyer_nip05", required = false) String buyerNip05) {
+        DisputeEvidencePack pack = find(merchantPubkey, reference, buyerNip05);
         return ResponseEntity.ok()
                 .contentType(new MediaType(MediaType.TEXT_PLAIN, java.nio.charset.StandardCharsets.UTF_8))
                 .header("Content-Disposition", "attachment; filename=\"dispute-evidence-" + reference + ".txt\"")
@@ -55,9 +57,10 @@ public class DisputeEvidenceController {
     public DisputeEvidenceService.PrefillResult prefill(@PathVariable String merchantPubkey,
             @PathVariable String reference,
             @org.springframework.web.bind.annotation.RequestBody(required = false)
-            DisputeEvidenceService.PrefillRequest body) {
+            DisputeEvidenceService.PrefillRequest body,
+            @org.springframework.web.bind.annotation.RequestParam(value = "buyer_nip05", required = false) String buyerNip05) {
         guard(merchantPubkey);
-        return evidence.prefill(merchantPubkey, reference, body == null ? null : body.redemptions())
+        return evidence.prefill(merchantPubkey, reference, body == null ? null : body.redemptions(), buyerNip05)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no such purchase for this stall"));
     }
 
@@ -70,9 +73,9 @@ public class DisputeEvidenceController {
         }
     }
 
-    private DisputeEvidencePack find(String merchantPubkey, String reference) {
+    private DisputeEvidencePack find(String merchantPubkey, String reference, String buyerNip05) {
         guard(merchantPubkey);
-        return evidence.prepare(merchantPubkey, reference)
+        return evidence.prepare(merchantPubkey, reference, buyerNip05)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no such purchase for this stall"));
     }
 }

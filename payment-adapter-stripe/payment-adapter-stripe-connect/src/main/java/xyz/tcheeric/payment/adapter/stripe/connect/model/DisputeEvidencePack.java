@@ -17,6 +17,8 @@ import java.util.List;
  * @param sections        evidence by Stripe field
  * @param plainText       every section as one block, with the deadline and the gaps
  * @param gaps            what is not included and why, for the stall to add itself
+ * @param buyerPubkey     the buyer's own wallet key (hex) for a purchase made in the Imani app, else null;
+ *                        merchant-service looks its NIP-05 name up with it
  */
 public record DisputeEvidencePack(
         @JsonProperty("payment_intent_id") String paymentIntentId,
@@ -27,7 +29,14 @@ public record DisputeEvidencePack(
         @JsonProperty("overdue") boolean overdue,
         @JsonProperty("sections") List<Section> sections,
         @JsonProperty("plain_text") String plainText,
-        @JsonProperty("gaps") List<String> gaps) {
+        @JsonProperty("gaps") List<String> gaps,
+        @JsonProperty("buyer_pubkey") String buyerPubkey) {
+
+    /** Without a buyer key (a gift, or no wallet). */
+    public DisputeEvidencePack(String paymentIntentId, String disputeId, String reason, String disputeStatus,
+            Instant dueBy, boolean overdue, List<Section> sections, String plainText, List<String> gaps) {
+        this(paymentIntentId, disputeId, reason, disputeStatus, dueBy, overdue, sections, plainText, gaps, null);
+    }
 
     /** One Stripe evidence field's text. */
     public record Section(
