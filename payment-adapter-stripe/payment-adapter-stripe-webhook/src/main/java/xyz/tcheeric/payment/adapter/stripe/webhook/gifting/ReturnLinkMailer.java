@@ -20,6 +20,10 @@ public interface ReturnLinkMailer {
     String TEMPLATE = "gift-return-link";
     /** #410 code gifts: the link only receives what is unspent at expiry; no take-back. */
     String CODE_TEMPLATE = "gift-code-return-link";
+    /** Custody phase 3 item 14: the buyer kept R themself, so the email is a notice with no secret. */
+    String NOTICE_TEMPLATE = "gift-return-notice";
+    /** Item 14, code gifts: the notice for an unspent-balance link the buyer kept themself. */
+    String CODE_NOTICE_TEMPLATE = "gift-code-return-notice";
 
     /** @return true once imani-mailer accepted the message (202), false when refused or unreachable */
     default boolean send(String to, String idempotencyKey, Map<String, String> fields) {

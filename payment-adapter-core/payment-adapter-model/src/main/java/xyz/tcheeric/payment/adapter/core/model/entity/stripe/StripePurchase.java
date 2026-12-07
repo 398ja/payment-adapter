@@ -485,6 +485,15 @@ public class StripePurchase {
     @Column(name = "sealed_secret", length = 2048)
     private String sealedSecret;
 
+    /** Custody phase 3 item 14: L, the x-only public key of a v2 email gift's link. Not a secret. */
+    @Column(name = "link_pubkey", length = 64)
+    private String linkPubkey;
+
+    /** Item 14: the mail half m of a v2 link. Not a key on its own; scrubbed with the seal. Never logged. */
+    @lombok.ToString.Exclude
+    @Column(name = "mail_half", length = 64)
+    private String mailHalf;
+
     /** imani-wallet#410: {@code code} for a checkout-code gift; null for a voucher. */
     @Column(name = "gift_kind", length = 16)
     private String giftKind;

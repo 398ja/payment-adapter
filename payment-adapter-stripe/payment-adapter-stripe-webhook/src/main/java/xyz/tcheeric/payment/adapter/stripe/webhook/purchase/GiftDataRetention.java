@@ -58,6 +58,7 @@ public class GiftDataRetention {
     /** Null every personal field of a gift purchase. The one list both scrub paths use. */
     static void clearPersonalFields(StripePurchase row) {
         row.setSealedSecret(null);
+        row.setMailHalf(null);
         row.setRecipientEmail(null);
         row.setGiftMessage(null);
         row.setBuyerEmail(null);
