@@ -68,6 +68,15 @@ public class PurchaseDraft {
     @Column(name = "sealed_secret", length = 2048)
     private String sealedSecret;
 
+    /** Custody phase 3 item 14: L, the x-only public key of the email gift's link (v2). Not a secret. */
+    @Column(name = "link_pubkey", length = 64)
+    private String linkPubkey;
+
+    /** Item 14: the mail half m of a v2 link. Not a key on its own; scrubbed with the seal. Never logged. */
+    @ToString.Exclude
+    @Column(name = "mail_half", length = 64)
+    private String mailHalf;
+
     @ToString.Exclude
     /** imani-wallet#410: {@code code} for a checkout-code gift; null for a voucher. */
     @Column(name = "gift_kind", length = 16)
