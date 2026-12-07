@@ -158,8 +158,54 @@ public class GiftingService {
         }
     }
 
-    public record Delivery(String kind, String handle, String email, String refundPubkey, String sealed) {
+    /**
+     * @param sealed     v1: the link secret sealed to the issuer
+     * @param linkPubkey v2 (custody phase 3, item 14): L, the link's x-only public key, in place of {@code sealed}
+     * @param mailHalf   v2: the mail half m of the split link secret (not a key on its own), or null when
+     *                   the buyer sends the link themself
+     */
+    public record Delivery(String kind, String handle, String email, String refundPubkey, String sealed,
+            String linkPubkey, String mailHalf) {
+
+        /** A v1 delivery (sealed link secret). */
+        public Delivery(String kind, String handle, String email, String refundPubkey, String sealed) {
+            this(kind, handle, email, refundPubkey, sealed, null, null);
+        }
     }
+
+    /**
+     * {@code GIFTING_RETURN_LINK_FORWARD}: what {@code pay} does with a guest's return link, which
+     * carries the refund secret R (item 14). {@code off}: forward it as before; {@code log}: forward it
+     * and warn; {@code refuse}: refuse it, so only a {@code refundProof} pays. Default off.
+     */
+    public enum ReturnLinkForward {
+        OFF, LOG, REFUSE;
+
+        public static ReturnLinkForward parse(String value) {
+            if (value == null || value.isBlank()) {
+                return OFF;
+            }
+            return switch (value.trim().toLowerCase(java.util.Locale.ROOT)) {
+                case "off" -> OFF;
+                case "log" -> LOG;
+                case "refuse" -> REFUSE;
+                default -> throw new IllegalArgumentException("GIFTING_RETURN_LINK_FORWARD must be off, log or refuse");
+            };
+        }
+    }
+
+    private ReturnLinkForward returnLinkForward = ReturnLinkForward.OFF;
+
+    public GiftingService withReturnLinkForward(ReturnLinkForward mode) {
+        this.returnLinkForward = mode == null ? ReturnLinkForward.OFF : mode;
+        return this;
+    }
+
+    static final String REFUND_PROOF_INVALID = "The proof that you can take this gift back did not check out. Please reload and try again.";
+    static final String RETURN_LINK_RETIRED = "Please reload the page: this gift needs the new take-back step.";
+    /** 32 bytes, base64url, unpadded: a v2 half. */
+    private static final Pattern HALF = Pattern.compile("^[A-Za-z0-9_-]{43}$");
+    private static final Pattern SIG_HEX = Pattern.compile("^[0-9a-f]{128}$");
 
     public record DraftRequest(String stallPubkey, String stallHandle, Long amountMinor, String currency,
             String termsVersion, Delivery delivery, String message, String from, String buyerEmail, String gift) {
@@ -335,13 +381,33 @@ public class GiftingService {
                     return Answer.error(HttpStatus.UNPROCESSABLE_ENTITY, EMAIL_UNDELIVERABLE);
                 }
                 String sealed = delivery.sealed();
-                if (sealed == null || sealed.isBlank() || sealed.length() > 2048 || !sealed.startsWith("v1.")) {
-                    return Answer.error(HttpStatus.BAD_REQUEST, "the gift's sealed link is missing");
+                String link = delivery.linkPubkey();
+                boolean hasSeal = sealed != null && !sealed.isBlank();
+                boolean hasLink = link != null && !link.isBlank();
+                // Exactly one: v1 seals the link secret to the issuer, v2 (item 14) sends only its public key.
+                if (hasSeal == hasLink) {
+                    return Answer.error(HttpStatus.BAD_REQUEST, "the gift's link is missing");
+                }
+                if (hasSeal) {
+                    if (sealed.length() > 2048 || !sealed.startsWith("v1.")) {
+                        return Answer.error(HttpStatus.BAD_REQUEST, "the gift's sealed link is missing");
+                    }
+                    d.setSealedSecret(sealed);
+                } else {
+                    // L must be a well-formed x-only key, and never the refund key (a lock R could open alone).
+                    if (!HEX64.matcher(link).matches() || link.equals(refund) || !isXOnlyKey(link)) {
+                        return Answer.error(HttpStatus.BAD_REQUEST, "the gift's link key is malformed");
+                    }
+                    String half = delivery.mailHalf();
+                    if (half != null && !HALF.matcher(half).matches()) {
+                        return Answer.error(HttpStatus.BAD_REQUEST, "the gift's link is malformed");
+                    }
+                    d.setLinkPubkey(link);
+                    d.setMailHalf(half);
                 }
                 d.setDeliveryKind(PurchaseDraft.EMAIL);
                 d.setRecipientEmail(email);
                 d.setRefundPubkey(refund);
-                d.setSealedSecret(sealed);
             }
             default -> {
                 return Answer.error(HttpStatus.BAD_REQUEST, "unknown delivery");
@@ -405,6 +471,16 @@ public class GiftingService {
      *     handle/email gift, mailed once, then forgotten. Never stored, logged or echoed.
      */
     public Answer pay(UUID id, String returnLink) {
+        return pay(id, returnLink, null);
+    }
+
+    /**
+     * @param refundProof item 14: a Schnorr signature by R over
+     *     {@code sha256("imani-gift-refund|" + draftId + "|" + refundPubkey)}, hex. Proves the buyer holds
+     *     R without sending it. When present the return link is not read, and the buyer's email is a
+     *     notice with no secret.
+     */
+    public Answer pay(UUID id, String returnLink, String refundProof) {
         Optional<PurchaseDraft> found = drafts.findById(id);
         if (found.isEmpty()) {
             return Answer.error(HttpStatus.NOT_FOUND, "no such gift");
@@ -430,7 +506,7 @@ public class GiftingService {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_CHANGED);
             }
         }
-        Optional<Answer> unmailed = mailReturnLinkIfGuest(d, returnLink);
+        Optional<Answer> unmailed = mailReturnLinkIfGuest(d, returnLink, refundProof);
         if (unmailed.isPresent()) {
             return unmailed.get();
         }
@@ -472,18 +548,32 @@ public class GiftingService {
         return new Answer(HttpStatus.OK, Map.of("checkoutUrl", session.getSessionUrl(), "reference", d.getId().toString()));
     }
 
-    private Optional<Answer> mailReturnLinkIfGuest(PurchaseDraft d, String returnLink) {
+    private Optional<Answer> mailReturnLinkIfGuest(PurchaseDraft d, String returnLink, String refundProof) {
         if (!needsReturnLink(d)) {
             return Optional.empty();
         }
         if (returnLinkMailer == null || walletOrigin == null) {
             return Optional.of(Answer.error(HttpStatus.SERVICE_UNAVAILABLE, RETURN_LINK_UNAVAILABLE));
         }
-        if (returnLink == null || returnLink.isBlank()) {
-            return Optional.of(Answer.error(HttpStatus.BAD_REQUEST, RETURN_LINK_REQUIRED));
-        }
-        if (!returnLinkMatches(returnLink.trim(), d.getRefundPubkey())) {
-            return Optional.of(Answer.error(HttpStatus.BAD_REQUEST, RETURN_LINK_INVALID));
+        boolean proved = refundProof != null;
+        if (proved) {
+            // Item 14: R never travels. The buyer proves it holds R for THIS draft, and saved it itself.
+            if (!refundProofMatches(refundProof, d.getId(), d.getRefundPubkey())) {
+                return Optional.of(Answer.error(HttpStatus.BAD_REQUEST, REFUND_PROOF_INVALID));
+            }
+        } else {
+            if (returnLink == null || returnLink.isBlank()) {
+                return Optional.of(Answer.error(HttpStatus.BAD_REQUEST, RETURN_LINK_REQUIRED));
+            }
+            if (returnLinkForward == ReturnLinkForward.REFUSE) {
+                return Optional.of(Answer.error(HttpStatus.BAD_REQUEST, RETURN_LINK_RETIRED));
+            }
+            if (!returnLinkMatches(returnLink.trim(), d.getRefundPubkey())) {
+                return Optional.of(Answer.error(HttpStatus.BAD_REQUEST, RETURN_LINK_INVALID));
+            }
+            if (returnLinkForward == ReturnLinkForward.LOG) {
+                log.warn("Gift draft {} paid with a return link carrying R (GIFTING_RETURN_LINK_FORWARD=log)", d.getId());
+            }
         }
         Map<String, String> fields = new LinkedHashMap<>();
         // The stall's own name, as the gifting page shows it; never its handle or key.
@@ -505,9 +595,14 @@ public class GiftingService {
                     ? "the voucher doesn't expire"
                     : "spend it by " + CLAIM_BY_FORMAT.format(d.getCreatedAt().plus(Duration.ofDays(validity.getAsInt()))));
         }
-        fields.put("returnUrl", returnLink.trim());
-        if (!returnLinkMailer.send(d.getBuyerEmail(), d.getId() + ":return-link", fields,
-                code ? ReturnLinkMailer.CODE_TEMPLATE : ReturnLinkMailer.TEMPLATE)) {
+        String template;
+        if (proved) {
+            template = code ? ReturnLinkMailer.CODE_NOTICE_TEMPLATE : ReturnLinkMailer.NOTICE_TEMPLATE;
+        } else {
+            fields.put("returnUrl", returnLink.trim());
+            template = code ? ReturnLinkMailer.CODE_TEMPLATE : ReturnLinkMailer.TEMPLATE;
+        }
+        if (!returnLinkMailer.send(d.getBuyerEmail(), d.getId() + ":return-link", fields, template)) {
             log.warn("Gift draft {} not charged: the return-link email was not accepted", d.getId());
             return Optional.of(Answer.error(HttpStatus.SERVICE_UNAVAILABLE, RETURN_LINK_UNSENT));
         }
@@ -555,6 +650,37 @@ public class GiftingService {
         }
         Duration half = Duration.ofDays(validityDays).dividedBy(2);
         return half.compareTo(cap) < 0 ? half : cap;
+    }
+
+    /** Item 14: a BIP-340 signature by the draft's refund key over this draft's take-back statement. */
+    static boolean refundProofMatches(String proof, UUID draftId, String refundPubkey) {
+        if (proof == null || !SIG_HEX.matcher(proof).matches() || refundPubkey == null || !HEX64.matcher(refundPubkey).matches()) {
+            return false;
+        }
+        try {
+            byte[] msg = java.security.MessageDigest.getInstance("SHA-256").digest(
+                    ("imani-gift-refund|" + draftId + "|" + refundPubkey).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return nostr.crypto.schnorr.Schnorr.verify(msg, java.util.HexFormat.of().parseHex(refundPubkey),
+                    java.util.HexFormat.of().parseHex(proof));
+        } catch (Exception notASignature) {
+            return false;
+        }
+    }
+
+    /** True when {@code hex} is the x coordinate of a point on secp256k1 (BIP-340 lift_x). */
+    static boolean isXOnlyKey(String hex) {
+        try {
+            java.math.BigInteger p = new java.math.BigInteger("fffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f", 16);
+            java.math.BigInteger x = new java.math.BigInteger(hex, 16);
+            if (x.signum() == 0 || x.compareTo(p) >= 0) {
+                return false;
+            }
+            java.math.BigInteger c = x.modPow(java.math.BigInteger.valueOf(3), p).add(java.math.BigInteger.valueOf(7)).mod(p);
+            java.math.BigInteger y = c.modPow(p.add(java.math.BigInteger.ONE).shiftRight(2), p);
+            return y.modPow(java.math.BigInteger.TWO, p).equals(c);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private boolean returnLinkMatches(String link, String refundPubkey) {

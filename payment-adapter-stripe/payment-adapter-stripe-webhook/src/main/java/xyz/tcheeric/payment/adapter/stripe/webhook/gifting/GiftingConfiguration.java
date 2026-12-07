@@ -62,6 +62,13 @@ public class GiftingConfiguration {
     @Value("${purchase.gifting.wallet-origin:}")
     private String walletOrigin;
 
+    /**
+     * Custody phase 3 item 14: {@code off} (default), {@code log} or {@code refuse} a guest's return
+     * link, which carries the refund secret R. A {@code refundProof} is always accepted.
+     */
+    @Value("${GIFTING_RETURN_LINK_FORWARD:${purchase.gifting.return-link-forward:off}}")
+    private String returnLinkForward;
+
     @Value("${purchase.gifting.public-origin:https://gifting.imani.casa}")
     private String publicOrigin;
 
@@ -82,6 +89,7 @@ public class GiftingConfiguration {
                 .withEnabledKinds(java.util.Arrays.asList(kinds.split(",")))
                 .withBuyerRoles(buyerRoles())
                 .withReturnLinkMail(returnLinkMailer(), walletOrigin)
+                .withReturnLinkForward(GiftingService.ReturnLinkForward.parse(returnLinkForward))
                 .withStallNames(new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::displayNameOf)
                 .withStallValidity(new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::validityDaysOf)
                 .withCodeGifts(codeGifts, new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::onlineShopOf);

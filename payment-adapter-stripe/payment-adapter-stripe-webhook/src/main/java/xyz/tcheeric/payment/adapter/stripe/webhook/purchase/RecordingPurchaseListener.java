@@ -182,6 +182,8 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         row.setCodeExpiresAt(d.getCodeExpiresAt());
         row.setRecipientEmail(d.getRecipientEmail());
         row.setSealedSecret(d.getSealedSecret());
+        row.setLinkPubkey(d.getLinkPubkey());
+        row.setMailHalf(d.getMailHalf());
         row.setGiftMessage(d.getMessage());
         row.setSenderName(d.getSenderName());
         row.setBuyerEmail(d.getBuyerEmail());
@@ -189,6 +191,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
             d.setConsumedAt(Instant.now());
             // The draft no longer needs its secret: the debt holds it until delivery scrubs it.
             d.setSealedSecret(null);
+            d.setMailHalf(null);
             drafts.save(d);
         }
     }

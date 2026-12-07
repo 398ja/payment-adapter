@@ -115,7 +115,7 @@ public class PurchaseCheckoutController {
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.badRequest().body(error("that is not a gift"));
             }
-            var answer = gifting.pay(id, request.returnLink());
+            var answer = gifting.pay(id, request.returnLink(), request.refundProof());
             if (answer.status().is2xxSuccessful()) {
                 metrics.record(Source.CARD, Status.INITIATED, Reason.NONE, null);
             } else {
@@ -314,17 +314,24 @@ public class PurchaseCheckoutController {
      * @param buyerPubkey where to deliver. Required for this wallet body; guests buy through a draft.
      * @param draftId     a gifting Purchase Draft (imani-wallet#410); when present, the only field read
      */
-    public record PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink) {
+    public record PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink,
+            String refundProof) {
         /** A gift pay without a return link. */
         public PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId) {
-            this(stallPubkey, amountMinor, buyerPubkey, draftId, null);
+            this(stallPubkey, amountMinor, buyerPubkey, draftId, null, null);
+        }
+
+        /** A gift pay with a v1 return link. */
+        public PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink) {
+            this(stallPubkey, amountMinor, buyerPubkey, draftId, returnLink, null);
         }
 
         /** The return link holds the refund secret: never in a log line. */
         @Override
         public String toString() {
             return "PurchaseRequest[stallPubkey=" + stallPubkey + ", amountMinor=" + amountMinor + ", buyerPubkey=" + buyerPubkey
-                    + ", draftId=" + draftId + ", returnLink=" + (returnLink == null ? "absent" : "redacted") + "]";
+                    + ", draftId=" + draftId + ", returnLink=" + (returnLink == null ? "absent" : "redacted")
+                    + ", refundProof=" + (refundProof == null ? "absent" : "present") + "]";
         }
 
         /** The wallet's Buy page body, unchanged. */

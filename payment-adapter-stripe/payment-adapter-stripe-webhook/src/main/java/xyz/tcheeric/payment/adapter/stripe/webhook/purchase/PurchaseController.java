@@ -378,7 +378,7 @@ public class PurchaseController {
      */
     public record GiftDelivery(String kind, String refundPubkey, String recipientEmail, String sealed,
             String message, String from, String buyerEmail, int claimWindowDays,
-            String gift, String shopKey, String shopUrl, Long codeExpiresAt) {
+            String gift, String shopKey, String shopUrl, Long codeExpiresAt, String linkPubkey, String mailHalf) {
         static GiftDelivery of(StripePurchase p) {
             if (p.getDeliveryKind() == null) {
                 return null;
@@ -386,7 +386,8 @@ public class PurchaseController {
             return new GiftDelivery(p.getDeliveryKind(), p.getRefundPubkey(), p.getRecipientEmail(), p.getSealedSecret(),
                     p.getGiftMessage(), p.getSenderName(), p.getBuyerEmail(),
                     xyz.tcheeric.payment.adapter.stripe.webhook.gifting.GiftingService.CLAIM_WINDOW_DAYS,
-                    p.getGiftKind() == null ? "voucher" : p.getGiftKind(), p.getShopKey(), p.getShopUrl(), p.getCodeExpiresAt());
+                    p.getGiftKind() == null ? "voucher" : p.getGiftKind(), p.getShopKey(), p.getShopUrl(), p.getCodeExpiresAt(),
+                    p.getLinkPubkey(), p.getMailHalf());
         }
     }
 
@@ -406,6 +407,7 @@ public class PurchaseController {
         }
         StripePurchase row = found.get();
         row.setSealedSecret(null);
+        row.setMailHalf(null);
         if (all) {
             GiftDataRetention.clearPersonalFields(row);
         }
