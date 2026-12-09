@@ -489,6 +489,14 @@ public class StripePurchase {
     @Column(name = "link_pubkey", length = 64)
     private String linkPubkey;
 
+    /** Custody Phase 3 item 13: the buyer wallet's NUT-20 quote key (V32), or null. Public. */
+    @Column(name = "holder_quote_pubkey", length = 66)
+    private String holderQuotePubkey;
+
+    /** Item 13: the key the coupon is locked to, {@code 02 || recipientPubkey} (V32), or null. Public. */
+    @Column(name = "holder_lock_key", length = 66)
+    private String holderLockKey;
+
     /** Item 14: the mail half m of a v2 link. Not a key on its own; scrubbed with the seal. Never logged. */
     @lombok.ToString.Exclude
     @Column(name = "mail_half", length = 64)
