@@ -98,6 +98,21 @@ class PaypalPurchaseCheckoutControllerTest {
     }
 
     @Test
+    void theWalletsHolderBlockRidesOnTheCheckoutRow() throws Exception {
+        // Staging 2026-12-09: dropping it made customer-wallet refuse the paid coupon (holder absent).
+        String quoteKey = "03" + "c".repeat(64);
+        var holder = new xyz.tcheeric.payment.adapter.stripe.webhook.purchase.HolderBlock(quoteKey, "02" + BUYER);
+        controller.start(new PurchaseRequest(STALL, 1250L, BUYER, null, null, null, holder));
+
+        ArgumentCaptor<PaypalCheckout> row = ArgumentCaptor.forClass(PaypalCheckout.class);
+        verify(checkouts).save(row.capture());
+        Map<String, String> metadata = new ObjectMapper().readValue(row.getValue().getMetadata(),
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, String>>() {});
+        assertThat(metadata).containsEntry("holder_quote_pubkey", quoteKey)
+                .containsEntry("holder_lock_key", "02" + BUYER);
+    }
+
+    @Test
     void theSameRefusalsAsStripe() {
         assertThat(status(new PurchaseRequest(null, 100L, BUYER, null))).isEqualTo(400);
         assertThat(status(new PurchaseRequest(STALL, 0L, BUYER, null))).isEqualTo(400);

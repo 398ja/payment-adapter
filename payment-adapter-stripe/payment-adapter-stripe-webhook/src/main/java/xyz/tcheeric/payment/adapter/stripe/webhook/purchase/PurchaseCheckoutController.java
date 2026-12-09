@@ -232,7 +232,7 @@ public class PurchaseCheckoutController {
                     // webhook. Validated before the card is charged and never
                     // typed into a Stripe form: a mistyped key at the moment
                     // money moves is a coupon minted to nobody.
-                    Map.of("buyer_pubkey", buyer));
+                    buyerMetadata(buyer, request.holder()));
 
             metrics.record(Source.CARD, Status.INITIATED, Reason.NONE, currency, request.amountMinor());
             return ResponseEntity.ok(new PurchaseResponse(session.getSessionUrl(), quoteId));
@@ -304,6 +304,21 @@ public class PurchaseCheckoutController {
         return trimmed.matches("^[0-9a-f]{64}$") ? trimmed : null;
     }
 
+    /**
+     * The buyer, and the wallet's holder block when it is one purchase-issuer will accept. Without the
+     * block the gateway is asked to choose the coupon's secrets, which a gateway set to refuse answers
+     * after the card is charged (staging 2026-12-09: paid, never credited).
+     */
+    static Map<String, String> buyerMetadata(String buyer, HolderBlock holder) {
+        Map<String, String> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("buyer_pubkey", buyer);
+        HolderBlock checked = HolderBlock.normalised(holder, buyer);
+        if (checked != null) {
+            checked.putInto(metadata);
+        }
+        return metadata;
+    }
+
     private static Map<String, String> error(String message) {
         return Map.of("error", message == null ? "unavailable" : message);
     }
@@ -315,7 +330,13 @@ public class PurchaseCheckoutController {
      * @param draftId     a gifting Purchase Draft (imani-wallet#410); when present, the only field read
      */
     public record PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink,
-            String refundProof) {
+            String refundProof, HolderBlock holder) {
+        /** A gift pay with a refund proof, or a wallet buy without a holder block. */
+        public PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink,
+                String refundProof) {
+            this(stallPubkey, amountMinor, buyerPubkey, draftId, returnLink, refundProof, null);
+        }
+
         /** A gift pay without a return link. */
         public PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId) {
             this(stallPubkey, amountMinor, buyerPubkey, draftId, null, null);
@@ -331,7 +352,8 @@ public class PurchaseCheckoutController {
         public String toString() {
             return "PurchaseRequest[stallPubkey=" + stallPubkey + ", amountMinor=" + amountMinor + ", buyerPubkey=" + buyerPubkey
                     + ", draftId=" + draftId + ", returnLink=" + (returnLink == null ? "absent" : "redacted")
-                    + ", refundProof=" + (refundProof == null ? "absent" : "present") + "]";
+                    + ", refundProof=" + (refundProof == null ? "absent" : "present")
+                    + ", holder=" + (holder == null ? "absent" : "present") + "]";
         }
 
         /** The wallet's Buy page body, unchanged. */

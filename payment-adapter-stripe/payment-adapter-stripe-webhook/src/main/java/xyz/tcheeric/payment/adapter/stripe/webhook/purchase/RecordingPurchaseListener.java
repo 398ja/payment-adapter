@@ -266,6 +266,15 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
             }
         }
         applyDraft(row, purchase);
+        // Custody Phase 3 item 13: the wallet's holder block, only on a plain wallet purchase to the buyer
+        // themself. A gift never carries one, and a block that does not lock to the recorded recipient is
+        // dropped, as purchase-issuer would drop it.
+        HolderBlock holder = row.getDraftId() == null
+                ? HolderBlock.fromMetadata(purchase.metadata(), row.getRecipientPubkey()) : null;
+        if (holder != null) {
+            row.setHolderQuotePubkey(holder.quotePubkey());
+            row.setHolderLockKey(holder.lockKey());
+        }
         row.setAmountMinor(purchase.amountMinor());
         row.setCurrency(purchase.currency());
         row.setLivemode(purchase.livemode());

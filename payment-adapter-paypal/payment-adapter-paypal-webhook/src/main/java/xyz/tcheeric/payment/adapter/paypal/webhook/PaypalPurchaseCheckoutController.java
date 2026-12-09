@@ -190,7 +190,7 @@ public class PaypalPurchaseCheckoutController {
         row.setAmountMinor(request.amountMinor());
         row.setCurrency(checkout.properties().normalizeCurrency(currency));
         row.setEnvironment(checkout.properties().resolvedEnvironment());
-        row.setMetadata(metadata(buyer, checkout.properties().resolvedEnvironment()));
+        row.setMetadata(metadata(buyer, request.holder(), checkout.properties().resolvedEnvironment()));
         row.setLivemode(checkout.properties().isLive());
         row.setStatus(PaypalCheckout.Status.CREATED);
         row.setCreatedAt(Instant.now());
@@ -244,9 +244,15 @@ public class PaypalPurchaseCheckoutController {
         return refused(Reason.GATEWAY_ERROR, currency, ResponseEntity.badRequest().body(error(e.getMessage())));
     }
 
-    private String metadata(String buyer, String environment) {
+    private String metadata(String buyer, xyz.tcheeric.payment.adapter.stripe.webhook.purchase.HolderBlock holder,
+                            String environment) {
         Map<String, String> metadata = new LinkedHashMap<>();
         metadata.put("buyer_pubkey", buyer);
+        // Custody Phase 3 item 13: the wallet's holder block, as on the Stripe path.
+        var checked = xyz.tcheeric.payment.adapter.stripe.webhook.purchase.HolderBlock.normalised(holder, buyer);
+        if (checked != null) {
+            checked.putInto(metadata);
+        }
         // After the buyer, as Stripe's: the deployment's name, never the caller's.
         if (environment != null) {
             metadata.put(StripeGatewayProperties.ENVIRONMENT_METADATA_KEY, environment);

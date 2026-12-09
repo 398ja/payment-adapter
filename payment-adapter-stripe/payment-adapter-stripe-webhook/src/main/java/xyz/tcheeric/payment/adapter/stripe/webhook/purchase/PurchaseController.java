@@ -349,7 +349,12 @@ public class PurchaseController {
             /** The gifting draft this debt answers (imani-wallet#410), or null for a wallet purchase. */
             String draftId,
             /** A gift's pinned delivery, or null for a wallet purchase. */
-            GiftDelivery delivery) {
+            GiftDelivery delivery,
+            /**
+             * Custody Phase 3 item 13: the buyer's wallet as holder, or null. Read by purchase-issuer as
+             * {@code holder: {quote_pubkey, lock_key}} and forwarded to customer-wallet.
+             */
+            HolderBlock holder) {
 
         static OwedPurchase of(StripePurchase purchase) {
             return new OwedPurchase(
@@ -368,7 +373,15 @@ public class PurchaseController {
                     purchase.getAttempts(),
                     purchase.getPaymentIntentId(),
                     purchase.getDraftId() == null ? null : purchase.getDraftId().toString(),
-                    GiftDelivery.of(purchase));
+                    GiftDelivery.of(purchase),
+                    holderOf(purchase));
+        }
+
+        private static HolderBlock holderOf(StripePurchase purchase) {
+            if (purchase.getHolderQuotePubkey() == null || purchase.getHolderLockKey() == null) {
+                return null;
+            }
+            return new HolderBlock(purchase.getHolderQuotePubkey(), purchase.getHolderLockKey());
         }
     }
 
