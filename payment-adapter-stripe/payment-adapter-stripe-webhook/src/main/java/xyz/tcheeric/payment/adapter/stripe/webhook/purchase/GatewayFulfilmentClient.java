@@ -417,6 +417,15 @@ public class GatewayFulfilmentClient {
         com.fasterxml.jackson.databind.node.ArrayNode tags = MAPPER.createArrayNode();
         tags.add(MAPPER.createArrayNode().add("u").add(url));
         tags.add(MAPPER.createArrayNode().add("method").add(method));
+        /*
+         * created_at is whole seconds, so without this two calls for the same method and URL
+         * in the same second (discharge does check, POST, check) hash to the same id, and
+         * core's replay store, keyed on the id, rejects the second with 401 "Event ID already
+         * used". Nip98AuthFilter ignores tags it does not know.
+         */
+        byte[] nonce = new byte[16];
+        RANDOM.nextBytes(nonce);
+        tags.add(MAPPER.createArrayNode().add("nonce").add(HexFormat.of().formatHex(nonce)));
         if (payload != null) {
             tags.add(MAPPER.createArrayNode().add("payload")
                     .add(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload))));
