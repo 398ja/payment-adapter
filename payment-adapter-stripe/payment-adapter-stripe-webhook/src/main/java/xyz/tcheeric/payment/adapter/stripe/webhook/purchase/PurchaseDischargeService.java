@@ -453,6 +453,24 @@ public class PurchaseDischargeService {
             // REFUSED falls through: core read the coupon and it is not this gift as asked.
         }
 
+        // #358: a card purchase minted into the buyer's holder set has no DM either, so no send can
+        // answer its request and the verdict stayed "unpaid" forever (staging 2026-12-09, four rows
+        // refused every 5 minutes). Its evidence is the holder set gateway-customer recorded, which
+        // core reads itself. Asked only for a row carrying a full holder block.
+        if (answer.fulfilment() == Fulfilment.NOT_FULFILLED && isHolderSet(purchase)) {
+            String coupon = purchase.getVoucherId() != null ? purchase.getVoucherId() : voucherId;
+            GatewayFulfilmentClient.HolderSet held = fulfilment.recordHolderSet(
+                    purchase.getPaymentRequestId(), coupon);
+            if (held == GatewayFulfilmentClient.HolderSet.RECORDED) {
+                answer = fulfilment.check(purchase.getPaymentRequestId());
+            } else if (held == GatewayFulfilmentClient.HolderSet.UNAVAILABLE) {
+                // Nothing learned (outage, or a core without the endpoint yet): not a refusal.
+                log.info("Could not record holder set {} for {}; leaving it for a retry", coupon, eventId);
+                return Result.UNVERIFIABLE;
+            }
+            // REFUSED falls through: core read the holder set and it does not answer this request.
+        }
+
         if (answer.fulfilment() == Fulfilment.UNKNOWN) {
             // Deliberately NOT recorded as a failed attempt. Nothing was
             // learned about the issuer's work, so counting it would make an
@@ -638,6 +656,12 @@ public class PurchaseDischargeService {
      * the buyer's refund key R, and delivered by Cashlink wrap and email rather than by DM. A handle
      * gift is NOT one: it has a recipient key and a DM, and is verified like a wallet purchase.
      */
+    /** A purchase minted into the buyer's holder set (#358): both halves of the holder block. */
+    static boolean isHolderSet(StripePurchase purchase) {
+        return purchase.getHolderQuotePubkey() != null && !purchase.getHolderQuotePubkey().isBlank()
+                && purchase.getHolderLockKey() != null && !purchase.getHolderLockKey().isBlank();
+    }
+
     static boolean isLockedGift(StripePurchase purchase) {
         return xyz.tcheeric.payment.adapter.core.model.entity.gifting.PurchaseDraft.EMAIL
                         .equals(purchase.getDeliveryKind())
