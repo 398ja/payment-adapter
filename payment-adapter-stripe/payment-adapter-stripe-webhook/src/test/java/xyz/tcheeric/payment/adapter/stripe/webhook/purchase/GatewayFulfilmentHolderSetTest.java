@@ -95,6 +95,14 @@ class GatewayFulfilmentHolderSetTest {
         mapsCoresAnswer(403, null, GatewayFulfilmentClient.HolderSet.UNAVAILABLE);
     }
 
+    // The buyer's wallet has not written the holder set yet (offline after paying): core answers
+    // 503 no_holder_set, a retry, never a refusal (review of core #255).
+    @Test
+    void noHolderSetYetIsRetriedNotRefused() {
+        mapsCoresAnswer(503, "{\"outcome\":\"UNAVAILABLE\",\"reason\":\"no_holder_set\"}",
+                GatewayFulfilmentClient.HolderSet.UNAVAILABLE);
+    }
+
     // The 404 refusal is holder-set only: a locked gift's 404, outcome body or not, stays unavailable.
     @Test
     void aLockedGift404WithAnOutcomeStaysUnavailable() {
