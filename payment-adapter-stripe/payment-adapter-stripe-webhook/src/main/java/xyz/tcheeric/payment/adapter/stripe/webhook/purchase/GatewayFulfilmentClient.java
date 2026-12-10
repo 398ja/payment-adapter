@@ -272,7 +272,7 @@ public class GatewayFulfilmentClient {
      * key. Only the request's creator, this service, may ask. Never throws.</p>
      */
     public LockedGift recordLockedGift(String paymentRequestId, String voucherId) {
-        return switch (postReceipt(paymentRequestId, voucherId, "locked-gift", "locked gift")) {
+        return switch (postReceipt(paymentRequestId, voucherId, "locked-gift", "locked gift", false)) {
             case RECORDED -> LockedGift.RECORDED;
             case REFUSED -> LockedGift.REFUSED;
             case UNAVAILABLE -> LockedGift.UNAVAILABLE;
@@ -297,7 +297,7 @@ public class GatewayFulfilmentClient {
      * service, may ask. Never throws.
      */
     public HolderSet recordHolderSet(String paymentRequestId, String voucherId) {
-        return switch (postReceipt(paymentRequestId, voucherId, "holder-set", "holder set")) {
+        return switch (postReceipt(paymentRequestId, voucherId, "holder-set", "holder set", true)) {
             case RECORDED -> HolderSet.RECORDED;
             case REFUSED -> HolderSet.REFUSED;
             case UNAVAILABLE -> HolderSet.UNAVAILABLE;
@@ -318,7 +318,8 @@ public class GatewayFulfilmentClient {
     }
 
     /** POST {voucherId} to /fulfilment/{request}/{path}: 200/201 recorded, 409/422 refused, else unavailable. */
-    private LockedGift postReceipt(String paymentRequestId, String voucherId, String path, String what) {
+    private LockedGift postReceipt(String paymentRequestId, String voucherId, String path, String what,
+                                   boolean notFoundWithOutcomeRefuses) {
         if (!isEnabled() || paymentRequestId == null || paymentRequestId.length() < MINIMUM_ID_LENGTH
                 || voucherId == null || voucherId.isBlank()) {
             return LockedGift.UNAVAILABLE;
@@ -336,10 +337,11 @@ public class GatewayFulfilmentClient {
                     HttpResponse.BodyHandlers.ofString());
             return switch (response.statusCode()) {
                 case 200, 201 -> LockedGift.RECORDED;
-                // A core that answers 404 with an outcome read the request (UNREGISTERED, or the coupon
-                // is unknown to this issuer): a refusal. A bare 404 is a core without the endpoint.
+                // Holder-set only: core answers 404 with an outcome when it read the request
+                // (UNREGISTERED, VOUCHER_NOT_FOUND): a refusal. A bare 404 is a core without the
+                // endpoint. Locked-gift keeps every 404 unavailable, exactly as before.
                 case 404 -> {
-                    if (hasOutcome(response.body())) {
+                    if (notFoundWithOutcomeRefuses && hasOutcome(response.body())) {
                         log.warn("Gateway refused the {} for {} (HTTP 404, {})", what, truncate(paymentRequestId),
                                 truncate(response.body()));
                         yield LockedGift.REFUSED;

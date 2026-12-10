@@ -95,6 +95,15 @@ class GatewayFulfilmentHolderSetTest {
         mapsCoresAnswer(403, null, GatewayFulfilmentClient.HolderSet.UNAVAILABLE);
     }
 
+    // The 404 refusal is holder-set only: a locked gift's 404, outcome body or not, stays unavailable.
+    @Test
+    void aLockedGift404WithAnOutcomeStaysUnavailable() {
+        status = 404;
+        reply = "{\"outcome\":\"UNREGISTERED\"}";
+        assertEquals(GatewayFulfilmentClient.LockedGift.UNAVAILABLE, client().recordLockedGift(REQUEST, VOUCHER));
+        assertEquals("POST /api/v1/atomic/fulfilment/" + REQUEST + "/locked-gift", path.get());
+    }
+
     private void mapsCoresAnswer(int code, String json, GatewayFulfilmentClient.HolderSet expected) {
         status = code;
         reply = json;
