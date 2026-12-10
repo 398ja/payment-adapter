@@ -272,11 +272,59 @@ public class GatewayFulfilmentClient {
      * key. Only the request's creator, this service, may ask. Never throws.</p>
      */
     public LockedGift recordLockedGift(String paymentRequestId, String voucherId) {
+        return switch (postReceipt(paymentRequestId, voucherId, "locked-gift", "locked gift", false)) {
+            case RECORDED -> LockedGift.RECORDED;
+            case REFUSED -> LockedGift.REFUSED;
+            case UNAVAILABLE -> LockedGift.UNAVAILABLE;
+        };
+    }
+
+    /** What core said to a holder-set receipt (#358 card purchases into the wallet's holder set). */
+    public enum HolderSet {
+        /** 201/200: core read gateway-customer's holder set for the coupon and recorded it. Ask the verdict again. */
+        RECORDED,
+        /** 422/409: core read it and refused: not this request's buyer, stall or amount, or another request's. */
+        REFUSED,
+        /** Anything else, a core without the endpoint included: nothing learned, retry later. */
+        UNAVAILABLE
+    }
+
+    /**
+     * Ask core to record that a coupon minted into the buyer's HOLDER SET answers this request
+     * (imani-gateway-core, holder-set). A holder-set purchase has no DM, so no send can ever answer
+     * it. Not a claim core believes: it names only the coupon, and core reads gateway-customer's own
+     * holder-set record for it before recording anything. Only the request's creator, this
+     * service, may ask. Never throws.
+     */
+    public HolderSet recordHolderSet(String paymentRequestId, String voucherId) {
+        return switch (postReceipt(paymentRequestId, voucherId, "holder-set", "holder set", true)) {
+            case RECORDED -> HolderSet.RECORDED;
+            case REFUSED -> HolderSet.REFUSED;
+            case UNAVAILABLE -> HolderSet.UNAVAILABLE;
+        };
+    }
+
+    /** Whether a response body is core's JSON verdict ({"outcome": ...}) rather than a framework 404. */
+    private static boolean hasOutcome(String body) {
+        if (body == null || body.isBlank()) {
+            return false;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(body);
+            return node != null && node.hasNonNull("outcome");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** POST {voucherId} to /fulfilment/{request}/{path}: 200/201 recorded, 409/422 refused, else unavailable. */
+    private LockedGift postReceipt(String paymentRequestId, String voucherId, String path, String what,
+                                   boolean notFoundWithOutcomeRefuses) {
         if (!isEnabled() || paymentRequestId == null || paymentRequestId.length() < MINIMUM_ID_LENGTH
                 || voucherId == null || voucherId.isBlank()) {
             return LockedGift.UNAVAILABLE;
         }
-        String url = baseUrl + "/api/v1/atomic/fulfilment/" + paymentRequestId + "/locked-gift";
+        String url = baseUrl + "/api/v1/atomic/fulfilment/" + paymentRequestId + "/" + path;
         try {
             byte[] body = MAPPER.writeValueAsBytes(MAPPER.createObjectNode().put("voucherId", voucherId));
             HttpResponse<String> response = http.send(
@@ -289,19 +337,32 @@ public class GatewayFulfilmentClient {
                     HttpResponse.BodyHandlers.ofString());
             return switch (response.statusCode()) {
                 case 200, 201 -> LockedGift.RECORDED;
+                // Holder-set only: core answers 404 with an outcome when it read the request
+                // (UNREGISTERED, VOUCHER_NOT_FOUND): a refusal. A bare 404 is a core without the
+                // endpoint. Locked-gift keeps every 404 unavailable, exactly as before.
+                case 404 -> {
+                    if (notFoundWithOutcomeRefuses && hasOutcome(response.body())) {
+                        log.warn("Gateway refused the {} for {} (HTTP 404, {})", what, truncate(paymentRequestId),
+                                truncate(response.body()));
+                        yield LockedGift.REFUSED;
+                    }
+                    log.warn("{} receipt for {}: endpoint not found", what, truncate(paymentRequestId));
+                    yield LockedGift.UNAVAILABLE;
+                }
                 case 409, 422 -> {
-                    log.warn("Gateway refused the locked gift for {} (HTTP {})", truncate(paymentRequestId),
+                    log.warn("Gateway refused the {} for {} (HTTP {})", what, truncate(paymentRequestId),
                             response.statusCode());
                     yield LockedGift.REFUSED;
                 }
                 default -> {
-                    log.warn("Locked gift for {} returned status {}", truncate(paymentRequestId), response.statusCode());
+                    log.warn("{} receipt for {} returned status {}", what, truncate(paymentRequestId),
+                            response.statusCode());
                     yield LockedGift.UNAVAILABLE;
                 }
             };
         } catch (Exception e) {
-            log.warn("Could not reach the gateway to record the locked gift for {}: {}",
-                    truncate(paymentRequestId), e.getMessage());
+            log.warn("Could not reach the gateway to record the {} for {}: {}",
+                    what, truncate(paymentRequestId), e.getMessage());
             return LockedGift.UNAVAILABLE;
         }
     }
