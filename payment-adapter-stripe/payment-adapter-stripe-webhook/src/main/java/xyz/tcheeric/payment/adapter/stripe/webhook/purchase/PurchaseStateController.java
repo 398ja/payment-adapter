@@ -262,8 +262,9 @@ public class PurchaseStateController {
     }
 
     /**
-     * A purchase's backing, in the terms #277 names. {@code backed_minor} is paid - refunded, and 0
-     * while a dispute blocks it. No Stripe account, charge or session id, and no buyer data.
+     * A purchase's backing, in the terms #277 names. {@code backed_minor} is paid - refunded - the
+     * disputed amount while a dispute is open or lost (#365); the whole purchase is held when the
+     * dispute's amount is unknown. No Stripe account, charge or session id, and no buyer data.
      *
      * @param status {@code REFUNDED}, {@code PARTLY_REFUNDED}, {@code DISPUTED} or {@code PAID}
      * @param at_risk an open early fraud warning (payment-adapter#351). Additive: {@code status} and
@@ -286,7 +287,7 @@ public class PurchaseStateController {
         static PurchaseState of(StripePurchase p) {
             long paid = p.getAmountMinor() == null ? 0 : p.getAmountMinor();
             long refunded = p.getRefundedAmountMinor() == null ? 0 : Math.min(paid, p.getRefundedAmountMinor());
-            long backed = p.isDisputed() ? 0 : Math.max(0, paid - refunded);
+            long backed = Math.max(0, paid - refunded - heldByDispute(p, paid));
             String status;
             if (p.isDisputed()) {
                 status = "DISPUTED";
@@ -302,6 +303,18 @@ public class PurchaseStateController {
                     p.isDisputed(), p.getDisputeStatus() == null ? null : p.getDisputeStatus().name(),
                     p.getReversedAt(), backed, status, p.getCreatedAt(),
                     !p.isDisputed() && refunded == 0 && p.hasOpenFraudWarning(Instant.now()));
+        }
+
+        /**
+         * What an open or lost dispute holds back (#365): its amount, capped at paid, or the whole
+         * purchase when the amount is unknown. Nothing once the dispute is won.
+         */
+        static long heldByDispute(StripePurchase p, long paid) {
+            if (!p.isDisputed()) {
+                return 0;
+            }
+            Long disputed = p.getDisputedAmountMinor();
+            return disputed == null || disputed < 0 ? paid : Math.min(paid, disputed);
         }
     }
 }

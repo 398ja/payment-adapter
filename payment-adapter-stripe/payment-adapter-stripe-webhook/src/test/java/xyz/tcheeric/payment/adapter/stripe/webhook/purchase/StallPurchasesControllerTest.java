@@ -77,6 +77,7 @@ class StallPurchasesControllerTest {
         assertEquals("DISCHARGED", s.status());
         assertEquals("PAID", s.payment());
         assertEquals(Instant.parse("2026-11-01T10:00:00Z"), s.paid_at());
+        assertEquals(650L, s.backed_minor());
         String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(s);
         assertFalse(json.contains("acct_") || json.contains("example.invalid") || json.contains("b".repeat(64)), json);
     }

@@ -359,6 +359,8 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         if (reversal.disputed()) {
             row.setDisputed(true);
             row.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
+            // #365: only the disputed amount is held. Null (no amount sent) holds the whole purchase.
+            row.setDisputedAmountMinor(reversal.amountMinor());
         } else {
             // Stripe's amount_refunded is cumulative, so the larger figure is the truth whatever
             // order the events arrive in, and a redelivery changes nothing.

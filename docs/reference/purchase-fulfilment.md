@@ -288,7 +288,7 @@ never hold the issuer's power.
 
 Each purchase: `voucher_id`, `ref` (the `pi_` a delegated warrant carries), `paid_minor`, `currency`,
 `refunded_amount_minor` (Stripe's cumulative total, capped at paid), `disputed`, `dispute_status`
-(`OPEN` | `WON` | `LOST` | null), `reversed_at`, `backed_minor` (paid - refunded, 0 while disputed),
+(`OPEN` | `WON` | `LOST` | null), `reversed_at`, `backed_minor` (paid - refunded - the disputed amount while a dispute is open or lost, #365; the whole purchase when the dispute's amount is unknown),
 `status` (`PAID` | `PARTLY_REFUNDED` | `REFUNDED` | `DISPUTED`), `created_at`.
 
 `charge.dispute.closed` passes Stripe's raw `status` to the listener, which maps it in one place,

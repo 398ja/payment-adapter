@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- A partial dispute no longer freezes the whole card voucher: `backed_minor` is now
+  paid - refunded - disputed (open or lost), stored in the new `disputed_amount_minor` column (V33).
+  Rows disputed before V33 still hold the whole purchase. The stall's purchase list carries
+  `backed_minor` too (#365).
 - A Stripe dispute closed as `warning_closed` now restores the voucher's backing instead of freezing
   it forever. Every close status is mapped explicitly in `DisputeClosure.ofStripeStatus`; unknown
   statuses keep the block, log at WARN and count `stripe_dispute_unknown_status_total`. The listener
