@@ -187,10 +187,10 @@ class PaypalWebhookHandlerTest {
     @Test
     void aDisputeResolvedForTheSellerIsWon() throws Exception {
         handler.handle(payload("WH-9", "CUSTOMER.DISPUTE.RESOLVED", dispute("RESOLVED_SELLER_FAVOUR")));
-        verify(listener).onPurchaseDisputeClosed("WH-9", CAPTURE, true);
+        verify(listener).onPurchaseDisputeClosed("WH-9", CAPTURE, "won");
 
         handler.handle(payload("WH-10", "CUSTOMER.DISPUTE.RESOLVED", dispute("RESOLVED_BUYER_FAVOUR")));
-        verify(listener).onPurchaseDisputeClosed("WH-10", CAPTURE, false);
+        verify(listener).onPurchaseDisputeClosed("WH-10", CAPTURE, "lost");
     }
 
     @Test

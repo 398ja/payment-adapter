@@ -136,12 +136,12 @@ class StripePurchaseRefundWebhookTest {
 
     @Test
     void aWonDisputeClosingRestoresThePurchase() throws Exception {
-        // imani-wallet#277: charge.dispute.closed with status=won tells the listener "won".
+        // imani-wallet#277: charge.dispute.closed with status=won hands the raw status to the listener (#364).
         handler.setPurchaseListener(purchaseListener);
 
         WebhookResult result = handler.handle(reversal("charge.dispute.closed").toBuilder().status("won").build());
 
-        verify(purchaseListener).onPurchaseDisputeClosed("evt_charge.dispute.closed", "pi_purchase", true);
+        verify(purchaseListener).onPurchaseDisputeClosed("evt_charge.dispute.closed", "pi_purchase", "won");
         assertTrue(result.processed());
     }
 
@@ -151,7 +151,17 @@ class StripePurchaseRefundWebhookTest {
 
         handler.handle(reversal("charge.dispute.closed").toBuilder().status("lost").build());
 
-        verify(purchaseListener).onPurchaseDisputeClosed("evt_charge.dispute.closed", "pi_purchase", false);
+        verify(purchaseListener).onPurchaseDisputeClosed("evt_charge.dispute.closed", "pi_purchase", "lost");
         verifyNoInteractions(paymentReferenceRepository);
+    }
+
+    /** A warning_closed inquiry reaches the listener with its raw status, so the mapping decides (#364). */
+    @Test
+    void aWarningClosedInquiryIsPassedThroughRaw() throws Exception {
+        handler.setPurchaseListener(purchaseListener);
+
+        handler.handle(reversal("charge.dispute.closed").toBuilder().status("warning_closed").build());
+
+        verify(purchaseListener).onPurchaseDisputeClosed("evt_charge.dispute.closed", "pi_purchase", "warning_closed");
     }
 }

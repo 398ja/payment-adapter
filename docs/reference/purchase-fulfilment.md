@@ -291,5 +291,23 @@ Each purchase: `voucher_id`, `ref` (the `pi_` a delegated warrant carries), `pai
 (`OPEN` | `WON` | `LOST` | null), `reversed_at`, `backed_minor` (paid - refunded, 0 while disputed),
 `status` (`PAID` | `PARTLY_REFUNDED` | `REFUNDED` | `DISPUTED`), `created_at`.
 
-`charge.dispute.closed` with `status=won` clears `disputed`, so the voucher is backed again. A won
-dispute is final: a later "lost" for the same purchase changes nothing.
+`charge.dispute.closed` passes Stripe's raw `status` to the listener, which maps it in one place,
+`DisputeClosure.ofStripeStatus` (payment-adapter#364):
+
+| Stripe status | Outcome | Row |
+|---|---|---|
+| `won`, `warning_closed` | restored | `disputed=false`, `dispute_status=WON` |
+| `lost` | blocked | `disputed=true`, `dispute_status=LOST` |
+| `warning_needs_response`, `warning_under_review`, `needs_response`, `under_review` | still open | unchanged (OPEN when none recorded) |
+| anything else | unknown, fail closed | unchanged; WARN `[alert]` and counter `stripe_dispute_unknown_status_total{status}` |
+
+A won dispute is final: a later or replayed close for the same purchase changes nothing.
+
+### One-off fix-up for `warning_closed` rows (#364)
+
+Before #364 an inquiry closed as `warning_closed` was recorded as LOST. Set
+`purchase.dispute-fixup-364.mode=dry-run` and restart: every LOST Stripe purchase's newest dispute
+is read live and the rows Stripe reports as `won` or `warning_closed` are logged at WARN
+(`dispute_fixup_364 DRY_RUN ...`), with nothing changed. Then set `mode=apply` to restore them
+through the same listener path, and remove the property afterwards. Re-running is harmless: a
+restored row is WON and no longer selected.

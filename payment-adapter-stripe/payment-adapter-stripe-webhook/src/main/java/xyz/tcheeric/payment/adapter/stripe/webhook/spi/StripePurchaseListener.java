@@ -64,12 +64,16 @@ public interface StripePurchaseListener {
     }
 
     /**
-     * A dispute on a purchase's charge ended (imani-wallet#277). {@code won} restores the backing;
-     * a loss keeps the purchase blocked. Idempotent. The default does nothing.
+     * A dispute on a purchase's charge ended (imani-wallet#277, payment-adapter#364). The status is
+     * interpreted by {@link DisputeClosure#ofStripeStatus(String)}: won and warning_closed restore the
+     * backing, lost keeps the disputed amount blocked, anything else keeps the block. Idempotent.
+     * The default does nothing.
      *
+     * @param stripeStatus Stripe's raw {@code dispute.status}
      * @throws Exception to refuse the event so Stripe redelivers it
      */
-    default void onPurchaseDisputeClosed(String eventId, String paymentIntentId, boolean won) throws Exception {
+    default void onPurchaseDisputeClosed(String eventId, String paymentIntentId, String stripeStatus)
+            throws Exception {
     }
 
     /**

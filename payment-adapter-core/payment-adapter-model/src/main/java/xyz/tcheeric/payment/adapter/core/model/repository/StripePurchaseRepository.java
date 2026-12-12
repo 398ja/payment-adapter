@@ -104,6 +104,9 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
      */
     List<StripePurchase> findByStatusOrderByCreatedAtAsc(StripePurchase.Status status);
 
+    /** Purchases whose latest dispute stands as given, oldest first (payment-adapter#364 fix-up). */
+    List<StripePurchase> findByDisputeStatusOrderByCreatedAtAsc(StripePurchase.DisputeStatus disputeStatus);
+
     /**
      * What a worker may claim now, oldest first: every OWED row, and every
      * ISSUING row whose claim has lapsed because its worker died

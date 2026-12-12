@@ -143,7 +143,7 @@ verification uses the `Stripe-Signature` header and the configured
 - `checkout.session.async_payment_succeeded`
 - `charge.refunded`
 - `charge.dispute.created`
-- `charge.dispute.closed` (card purchases: `won` clears the dispute, imani-wallet#277)
+- `charge.dispute.closed` (card purchases: `won` and `warning_closed` clear the dispute, `lost` keeps it, unknown statuses fail closed; imani-wallet#277, #364)
 
 ### Validation Rules
 

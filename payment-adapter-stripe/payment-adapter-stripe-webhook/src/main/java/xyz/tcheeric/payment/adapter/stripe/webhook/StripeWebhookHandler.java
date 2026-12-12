@@ -438,25 +438,25 @@ public class StripeWebhookHandler implements WebhookHandler<StripeWebhookPayload
     }
 
     /**
-     * A dispute ended (imani-wallet#277). Only a card purchase acts on it: {@code status=won}
-     * restores the voucher's backing, any other closing status (lost, warning_closed...) records it
-     * as lost. A mint-quote payment has nothing to restore, so its closing is acknowledged.
+     * A dispute ended (imani-wallet#277). Only a card purchase acts on it: the raw status goes to the
+     * listener, which maps it with {@code DisputeClosure.ofStripeStatus} (payment-adapter#364). A mint-quote
+     * payment has nothing to restore, so its closing is acknowledged.
      */
     private WebhookResult handleDisputeClosed(StripeWebhookPayload payload,
                                               ProcessedStripeWebhookEvent eventRecord) throws WebhookProcessingException {
         if (!isPurchase(payload) || purchaseListener == null) {
             return acknowledge(payload, eventRecord);
         }
-        boolean won = "won".equalsIgnoreCase(payload.getStatus());
+        String status = payload.getStatus() == null ? "" : payload.getStatus();
         try {
-            purchaseListener.onPurchaseDisputeClosed(payload.getEventId(), payload.getPaymentIntentId(), won);
+            purchaseListener.onPurchaseDisputeClosed(payload.getEventId(), payload.getPaymentIntentId(), status);
         } catch (Exception e) {
             throw new WebhookProcessingException(
                     "Purchase listener could not record " + payload.getEventType() + " " + payload.getEventId(), e);
         }
         markProcessed(eventRecord);
         return new WebhookResult(true, payload.getPaymentIntentId(), State.PAID,
-                Map.of("eventType", payload.getEventType(), "purchase", true, "won", won));
+                Map.of("eventType", payload.getEventType(), "purchase", true, "disputeStatus", status));
     }
 
     /**

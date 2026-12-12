@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Stripe dispute closed as `warning_closed` now restores the voucher's backing instead of freezing
+  it forever. Every close status is mapped explicitly in `DisputeClosure.ofStripeStatus`; unknown
+  statuses keep the block, log at WARN and count `stripe_dispute_unknown_status_total`. The listener
+  SPI `onPurchaseDisputeClosed` now takes Stripe's raw status. One-off fix-up
+  `purchase.dispute-fixup-364.mode=dry-run|apply` re-evaluates existing rows (#364).
+
 ### Changed
 
 - Upgraded nostr-java from 1.2.1 to 2.4.4 (major). Migrated to the 2.x module layout:

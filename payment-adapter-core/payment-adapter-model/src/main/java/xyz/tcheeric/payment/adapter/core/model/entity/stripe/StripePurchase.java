@@ -367,9 +367,9 @@ public class StripePurchase {
     public enum DisputeStatus {
         /** {@code charge.dispute.created}: not spendable while open. */
         OPEN,
-        /** {@code charge.dispute.closed} with {@code status=won}: the backing is restored. */
+        /** Closed as {@code won} or {@code warning_closed} (#364): the backing is restored. */
         WON,
-        /** Closed any other way: the money is gone, as for a refund. */
+        /** Closed as {@code lost}: the disputed money is gone, as for a refund. */
         LOST
     }
 

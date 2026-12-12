@@ -140,11 +140,11 @@ class RecordingPurchaseReversalTest {
         assertTrue(row.isDisputed());
         assertEquals(StripePurchase.DisputeStatus.OPEN, row.getDisputeStatus());
 
-        listener.onPurchaseDisputeClosed("evt_c", "pi_1", true);
+        listener.onPurchaseDisputeClosed("evt_c", "pi_1", "won");
         assertEquals(false, row.isDisputed());
         assertEquals(StripePurchase.DisputeStatus.WON, row.getDisputeStatus());
 
-        listener.onPurchaseDisputeClosed("evt_c2", "pi_1", false);
+        listener.onPurchaseDisputeClosed("evt_c2", "pi_1", "lost");
         assertEquals(false, row.isDisputed());
         assertEquals(StripePurchase.DisputeStatus.WON, row.getDisputeStatus());
     }
@@ -152,7 +152,7 @@ class RecordingPurchaseReversalTest {
     @Test
     void aLostDisputeStaysBlocked() {
         listener.onPurchaseReversed(new ReversedPurchase("evt_d", "pi_1", "ch_1", "acct_1", null, 500L, true));
-        listener.onPurchaseDisputeClosed("evt_c", "pi_1", false);
+        listener.onPurchaseDisputeClosed("evt_c", "pi_1", "lost");
         assertTrue(row.isDisputed());
         assertEquals(StripePurchase.DisputeStatus.LOST, row.getDisputeStatus());
     }
