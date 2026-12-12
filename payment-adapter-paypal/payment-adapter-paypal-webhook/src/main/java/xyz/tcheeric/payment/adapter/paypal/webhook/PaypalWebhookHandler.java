@@ -418,7 +418,7 @@ public class PaypalWebhookHandler implements WebhookHandler<PaypalWebhookPayload
         for (String disputed : disputedCaptures(dispute)) {
             captureId = disputed;
             try {
-                listener.onPurchaseDisputeClosed(payload.getEventId(), disputed, won);
+                listener.onPurchaseDisputeClosed(payload.getEventId(), disputed, won ? "won" : "lost");
             } catch (Exception e) {
                 throw new WebhookProcessingException(
                         "Purchase listener could not record " + payload.getEventType() + " " + payload.getEventId(), e);

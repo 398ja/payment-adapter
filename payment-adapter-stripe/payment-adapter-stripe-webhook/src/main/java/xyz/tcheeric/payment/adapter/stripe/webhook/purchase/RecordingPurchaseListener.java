@@ -9,6 +9,7 @@ import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase.Atte
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.StaleRows;
 import xyz.tcheeric.payment.adapter.core.model.repository.ConnectedStripeAccountRepository;
 import xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseRepository;
+import xyz.tcheeric.payment.adapter.stripe.webhook.spi.DisputeClosure;
 import xyz.tcheeric.payment.adapter.stripe.webhook.spi.StripePurchaseListener;
 
 /**
@@ -381,12 +382,14 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
     /**
      * {@inheritDoc}
      *
-     * <p>Won: {@code disputed} goes false and the voucher is spendable again (imani-wallet#277).
-     * Lost: it stays true. A won dispute is final, so a late or replayed "lost" never overwrites it.
+     * <p>payment-adapter#364. The status is mapped by {@link DisputeClosure#ofStripeStatus(String)} and
+     * applied by {@link #applyDisputeClosure}. A won dispute is final, so a late or replayed close
+     * never overwrites it. An unknown status keeps the block (fail closed), logs at WARN and counts
+     * {@value #UNKNOWN_DISPUTE_STATUS_METRIC}.
      */
     @Override
     @Transactional
-    public void onPurchaseDisputeClosed(String eventId, String paymentIntentId, boolean won) {
+    public void onPurchaseDisputeClosed(String eventId, String paymentIntentId, String stripeStatus) {
         var found = paymentIntentId == null
                 ? java.util.Optional.<StripePurchase>empty()
                 : purchases.findByPaymentIntentId(paymentIntentId);
@@ -396,15 +399,56 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
             return;
         }
         StripePurchase row = found.get();
-        if (row.getDisputeStatus() == StripePurchase.DisputeStatus.WON) {
+        DisputeClosure closure = DisputeClosure.ofStripeStatus(stripeStatus);
+        if (closure == DisputeClosure.UNKNOWN) {
+            reportUnknownDisputeStatus(eventId, row, stripeStatus);
+        }
+        if (!applyDisputeClosure(row, closure)) {
             return;
         }
-        row.setDisputeStatus(won ? StripePurchase.DisputeStatus.WON : StripePurchase.DisputeStatus.LOST);
-        row.setDisputed(!won);
         row.setReversedAt(Instant.now());
         row.setUpdatedAt(Instant.now());
         purchases.save(row);
-        log.info("Purchase {} dispute closed: {}", row.getEventId(), won ? "won" : "lost");
+        log.info("Purchase {} dispute closed as {}: {}", row.getEventId(), stripeStatus, row.getDisputeStatus());
+    }
+
+    /** Counts dispute statuses {@link DisputeClosure} does not know, tagged with the raw status. */
+    public static final String UNKNOWN_DISPUTE_STATUS_METRIC = "stripe_dispute_unknown_status_total";
+
+    private static final int MAX_STATUS_TAG_LENGTH = 32;
+
+    private static void reportUnknownDisputeStatus(String eventId, StripePurchase row, String stripeStatus) {
+        String tag = stripeStatus == null || stripeStatus.isBlank() ? "none"
+                : stripeStatus.length() > MAX_STATUS_TAG_LENGTH
+                        ? stripeStatus.substring(0, MAX_STATUS_TAG_LENGTH) : stripeStatus;
+        log.warn("[alert] Dispute closing {} on purchase {} has unknown status '{}': the block is kept",
+                eventId, row.getEventId(), tag);
+        io.micrometer.core.instrument.Metrics.counter(UNKNOWN_DISPUTE_STATUS_METRIC, "status", tag).increment();
+    }
+
+    /**
+     * The dispute transition (payment-adapter#364), shared by the webhook and every reconciliation
+     * path through {@link #onPurchaseDisputeClosed}.
+     *
+     * @return true when the row changed and must be saved
+     */
+    static boolean applyDisputeClosure(StripePurchase row, DisputeClosure closure) {
+        if (row.getDisputeStatus() == StripePurchase.DisputeStatus.WON) {
+            return false;
+        }
+        StripePurchase.DisputeStatus next = switch (closure) {
+            case RESTORED -> StripePurchase.DisputeStatus.WON;
+            case LOST -> StripePurchase.DisputeStatus.LOST;
+            case STILL_OPEN, UNKNOWN -> row.getDisputeStatus() == null
+                    ? StripePurchase.DisputeStatus.OPEN : row.getDisputeStatus();
+        };
+        boolean blocked = next != StripePurchase.DisputeStatus.WON;
+        if (next == row.getDisputeStatus() && blocked == row.isDisputed()) {
+            return false;
+        }
+        row.setDisputeStatus(next);
+        row.setDisputed(blocked);
+        return true;
     }
 
     /**
