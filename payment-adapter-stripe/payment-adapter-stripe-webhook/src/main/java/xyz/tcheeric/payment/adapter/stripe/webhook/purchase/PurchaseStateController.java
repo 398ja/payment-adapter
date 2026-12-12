@@ -174,6 +174,37 @@ public class PurchaseStateController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    /** A ref no purchase carries: the probe reads the store without touching a real purchase. */
+    static final String READY_PROBE_REF = "pi_readiness_probe";
+
+    /**
+     * The gateways' card-backing readiness probe (payment-adapter#363), with the same read-only
+     * {@code purchase.state.read-token} as {@code /ref}. Only that token: the console's is not the
+     * gateway's credential. Reads the purchase store with a ref no purchase carries, so a 200 proves
+     * the token, the route and the database together.
+     *
+     * @return 200 {@code {"ready":true}}, 401 wrong or no read token, 503 read token unconfigured or
+     *         the purchase store cannot be read
+     */
+    @GetMapping("/ready")
+    public ResponseEntity<?> ready(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (readToken == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("ready", false, "error", "no purchase state read token is configured"));
+        }
+        if (!bearerMatches(readToken, authorization)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        try {
+            purchases.findByPaymentIntentId(READY_PROBE_REF);
+        } catch (RuntimeException e) {
+            log.warn("purchase_state_ready_probe_store_unavailable error={}", e.getClass().getSimpleName());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("ready", false, "error", "purchase store unavailable"));
+        }
+        return ResponseEntity.ok(Map.of("ready", true));
+    }
+
     /**
      * One purchase by the voucher it was issued as, for the support console only.
      *
