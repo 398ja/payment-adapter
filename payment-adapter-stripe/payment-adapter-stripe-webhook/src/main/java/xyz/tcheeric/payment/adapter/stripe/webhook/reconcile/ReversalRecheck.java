@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.support.TransactionTemplate;
 import xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase;
 import xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseRepository;
-import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader.Dispute;
+import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader.LatestDispute;
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader.ReversalState;
 import xyz.tcheeric.payment.adapter.stripe.webhook.spi.StripePurchaseListener;
 import xyz.tcheeric.payment.adapter.stripe.webhook.spi.StripePurchaseListener.ReversedPurchase;
@@ -143,7 +143,7 @@ public class ReversalRecheck {
         if (live.dispute().isEmpty()) {
             return;
         }
-        Dispute dispute = live.dispute().get();
+        LatestDispute dispute = live.dispute().get();
         if (known.disputeStatus() == null) {
             listener.onPurchaseReversed(new ReversedPurchase(
                     EVENT_PREFIX + paymentIntentId + ":dispute:" + dispute.id(), paymentIntentId,

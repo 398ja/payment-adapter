@@ -81,19 +81,19 @@ public class StripeSdkReconcileSource implements StripeReconcileSource, Instalme
     @Override
     public ReversalState reversalState(String accountId, String paymentIntentId) {
         PaymentState payment = paymentState(accountId, paymentIntentId);
-        Optional<ReversalStateReader.Dispute> dispute = payment.disputed()
+        Optional<LatestDispute> dispute = payment.disputed()
                 ? latestDispute(accountId, paymentIntentId) : Optional.empty();
         return new ReversalState(payment.chargeId(), payment.amountMinor(), payment.refundedMinor(), dispute);
     }
 
-    private Optional<ReversalStateReader.Dispute> latestDispute(String accountId, String paymentIntentId) {
+    private Optional<LatestDispute> latestDispute(String accountId, String paymentIntentId) {
         try {
             DisputeCollection page = Dispute.list(DisputeListParams.builder()
                     .setPaymentIntent(paymentIntentId)
                     .setLimit(1L)
                     .build(), options(accountId));
             return page.getData().stream().findFirst()
-                    .map(d -> new ReversalStateReader.Dispute(d.getId(), d.getStatus(), orZero(d.getAmount())));
+                    .map(d -> new LatestDispute(d.getId(), d.getStatus(), orZero(d.getAmount())));
         } catch (StripeException e) {
             throw failure("list disputes of PaymentIntent " + paymentIntentId + " on " + accountId, e);
         }

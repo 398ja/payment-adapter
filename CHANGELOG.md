@@ -24,6 +24,16 @@
 
 ### Added
 
+- **Reversal re-check for missed Stripe webhooks** (#362). Every 6 h, delivered card purchases inside
+  the 120-day dispute window are re-read from Stripe and any refund or dispute their webhook never
+  delivered is applied through the webhook's own listener transitions, idempotently. New metrics
+  `imani_stripe_reversal_drift_total`, `imani_stripe_reversal_rechecks_total`,
+  `imani_stripe_reversal_recheck_last_completed_seconds` and
+  `imani_payment_webhook_last_verified_seconds`.
+- **Readiness on the Stripe webhook subscription** (#362). The `stripeWebhookSubscription` health
+  contributor fails readiness in prod when an endpoint is unconfigured, disabled or missing a handled
+  event; `stripe.webhook.subscription-check.enforcement=WARN` keeps it informational elsewhere.
+
 - **PayPal instalment plans, mirroring Stripe's** ([ADR 0003](docs/adr/0003-paypal-instalment-plans.md)).
   `POST /api/v1/checkout/paypal/plan` (Stripe's plan body, refusals, codes and response) creates a product,
   billing plan (`total_cycles` = the fixed term) and subscription on the stall's own PayPal account and returns

@@ -267,8 +267,40 @@ their dispatch switches over exhaustively, so a newly handled event is checked w
 | `imani_stripe_webhook_subscription_check_failed` | 1 when the last check could not read the endpoint (Stripe error, or no id configured) |
 
 Both are bound at 0. A gap or a failed check logs `[alert]` with the endpoint id and the missing
-event names. Never fatal: startup does not wait on or fail because of it, and no key or signing
-secret is logged.
+event names. Startup never waits on Stripe, and no key or signing secret is logged.
+
+**Readiness (#362).** The `stripeWebhookSubscription` health contributor is DOWN when an endpoint
+is known to lose events (no endpoint id configured, disabled, or missing a handled event) and
+`stripe.webhook.subscription-check.enforcement` is `FAIL`, the default when `stripe.environment` is
+prod. It is part of the readiness group. A Stripe read error never fails readiness: it proves nothing
+about the subscription and stays an alert.
+
+## Reversal re-check (#362)
+
+Refunds and disputes otherwise reach PA only by webhook, so one dropped delivery, a wrong signing
+secret or a missing event type would leave a disputed or refunded voucher spendable and the
+chargeback on the stall. Every `purchase.reversal-recheck.interval` (6 h) PA re-reads, for each
+delivered card purchase (ISSUED or DISCHARGED, with a voucher) paid within the dispute window
+(120 days), the PaymentIntent's latest charge and, when it is disputed, its latest dispute. Rows with
+a lost dispute or a returned gift are final and skipped. PA cannot see how much of a voucher the
+gateway already redeemed, so partly or fully redeemed vouchers are read too; that costs reads, not
+correctness.
+
+It maps nothing itself. A larger `amount_refunded` goes to `StripePurchaseListener.onPurchaseReversed`
+as a refund; a dispute the row has never seen goes there as a dispute with the dispute's amount; and
+every dispute's raw `status` goes to `onPurchaseDisputeClosed`, whose `DisputeClosure` mapping is the
+webhook's own (#364). The listener's transitions are idempotent, so a webhook and a re-check that see
+the same change make it once. Synthetic event ids start `reconcile:`.
+
+| Metric | Meaning |
+| --- | --- |
+| `imani_stripe_reversal_drift_total{kind}` | `refund` or `dispute` changes recorded by the re-check because no webhook did. Any increase means webhooks are lost: check the endpoint, its secret and its event list. |
+| `imani_stripe_reversal_rechecks_total{outcome}` | `checked`, `read_failed`, `apply_failed` |
+| `imani_stripe_reversal_recheck_last_completed_seconds` | epoch seconds of the last full pass, 0 before the first |
+| `imani_payment_webhook_last_verified_seconds{source}` | epoch seconds of the last webhook whose signature verified, 0 since start until one does |
+
+Signature failures are `imani_payment_webhooks_total{outcome="signature_rejected"}`. Alert rules live
+in imani-deploy `observability`.
 
 **Async payment methods.** A session that completes `unpaid` (Bacs, SEPA) and is
 paid days later is outside the overlap by then: if its `async_payment_succeeded`

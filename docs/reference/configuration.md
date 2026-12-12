@@ -284,4 +284,18 @@ Exists only when `stripe.enabled=true`. See [purchase fulfilment](purchase-fulfi
 | `purchase.reconcile.stale-batch-size` (`PURCHASE_RECONCILE_STALE_BATCH_SIZE`) | `20` | Stale rows looked at per run; also the sweep's own Stripe-read budget. |
 | `purchase.reconcile.parked-batch-size` (`PURCHASE_RECONCILE_PARKED_BATCH_SIZE`) | `20` | NEEDS_ATTENTION rows read live per run (#286), rotating; its own Stripe-read budget. |
 
+### Reversal re-check (#362)
+
+Exists only when `stripe.enabled=true`. See [purchase fulfilment](purchase-fulfilment.md#reversal-re-check-362).
+
+| Property (`ENV`) | Default | Description |
+| --- | --- | --- |
+| `purchase.reversal-recheck.enabled` (`PURCHASE_REVERSAL_RECHECK_ENABLED`) | `true` | Switch the re-check off without removing the bean. |
+| `purchase.reversal-recheck.interval` (`PURCHASE_REVERSAL_RECHECK_INTERVAL`) | `PT6H` | Delay between full passes. |
+| `purchase.reversal-recheck.initial-delay` (`PURCHASE_REVERSAL_RECHECK_INITIAL_DELAY`) | `PT5M` | First pass after boot. |
+| `purchase.reversal-recheck.dispute-window` (`PURCHASE_REVERSAL_RECHECK_DISPUTE_WINDOW`) | `P120D` | Delivered purchases younger than this are re-read. |
+| `purchase.reversal-recheck.page-size` (`PURCHASE_REVERSAL_RECHECK_PAGE_SIZE`) | `100` | Rows read from the database per page. |
+| `purchase.reversal-recheck.max-stripe-reads-per-run` (`PURCHASE_REVERSAL_RECHECK_MAX_STRIPE_READS_PER_RUN`) | `5000` | Purchases read from Stripe per pass (one or two calls each); the rest wait for the next pass and an `[alert]` is logged. |
+| `stripe.webhook.subscription-check.enforcement` (`STRIPE_WEBHOOK_SUBSCRIPTION_CHECK_ENFORCEMENT`) | *(by environment)* | `FAIL`: an incomplete webhook subscription makes the `stripeWebhookSubscription` health contributor DOWN, failing `/actuator/health` and `/actuator/health/readiness`. `WARN`: UP with details. Empty: `FAIL` when `stripe.environment` is `prod` or `production`, else `WARN`. |
+
 Each module reads configuration from its properties file or environment variables. See the guides in [docs](../) for deployment details.

@@ -22,7 +22,7 @@ public interface ReversalStateReader {
      * @param refundedMinor cumulative {@code amount_refunded}
      * @param dispute       the charge's most recent dispute, if any
      */
-    record ReversalState(String chargeId, long amountMinor, long refundedMinor, Optional<Dispute> dispute) {
+    record ReversalState(String chargeId, long amountMinor, long refundedMinor, Optional<LatestDispute> dispute) {
 
         public ReversalState {
             dispute = dispute == null ? Optional.empty() : dispute;
@@ -34,6 +34,6 @@ public interface ReversalStateReader {
      * @param status      Stripe's raw {@code dispute.status}, mapped only by the webhook's own path
      * @param amountMinor the disputed amount
      */
-    record Dispute(String id, String status, long amountMinor) {
+    record LatestDispute(String id, String status, long amountMinor) {
     }
 }

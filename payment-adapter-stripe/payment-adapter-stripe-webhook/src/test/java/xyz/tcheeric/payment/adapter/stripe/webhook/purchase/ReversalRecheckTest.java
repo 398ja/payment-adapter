@@ -24,7 +24,7 @@ import xyz.tcheeric.payment.adapter.core.model.repository.StripePurchaseReposito
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalRecheck;
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalRecheckMetrics;
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader;
-import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader.Dispute;
+import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader.LatestDispute;
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.ReversalStateReader.ReversalState;
 import xyz.tcheeric.payment.adapter.stripe.webhook.reconcile.StripeReconcileException;
 import xyz.tcheeric.payment.adapter.stripe.webhook.spi.StripePurchaseListener.ReversedPurchase;
@@ -118,7 +118,7 @@ class ReversalRecheckTest {
     }
 
     private static ReversalState disputed(String status) {
-        return new ReversalState("ch_1", 500L, 0L, Optional.of(new Dispute("dp_1", status, 500L)));
+        return new ReversalState("ch_1", 500L, 0L, Optional.of(new LatestDispute("dp_1", status, 500L)));
     }
 
     private static ReversalState intact() {
