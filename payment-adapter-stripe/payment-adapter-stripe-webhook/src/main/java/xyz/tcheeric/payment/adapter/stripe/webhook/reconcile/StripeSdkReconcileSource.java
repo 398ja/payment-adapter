@@ -3,18 +3,22 @@ package xyz.tcheeric.payment.adapter.stripe.webhook.reconcile;
 import com.stripe.exception.RateLimitException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Charge;
+import com.stripe.model.Dispute;
+import com.stripe.model.DisputeCollection;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceCollection;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.checkout.Session;
 import com.stripe.model.checkout.SessionCollection;
 import com.stripe.net.RequestOptions;
+import com.stripe.param.DisputeListParams;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.PaymentIntentRetrieveParams;
 import com.stripe.param.checkout.SessionListParams;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import xyz.tcheeric.payment.adapter.stripe.gateway.config.StripeGatewayProperties;
 
@@ -25,7 +29,7 @@ import xyz.tcheeric.payment.adapter.stripe.gateway.config.StripeGatewayPropertie
  */
 @lombok.extern.slf4j.Slf4j
 @RequiredArgsConstructor
-public class StripeSdkReconcileSource implements StripeReconcileSource, InstalmentSource {
+public class StripeSdkReconcileSource implements StripeReconcileSource, InstalmentSource, ReversalStateReader {
 
     private static final int CONNECT_TIMEOUT_MS = 5_000;
     private static final int READ_TIMEOUT_MS = 20_000;
@@ -71,6 +75,27 @@ public class StripeSdkReconcileSource implements StripeReconcileSource, Instalme
             return new PaymentState(charge.getId(), amount, refunded, Boolean.TRUE.equals(charge.getDisputed()));
         } catch (StripeException e) {
             throw failure("read PaymentIntent " + paymentIntentId + " on " + accountId, e);
+        }
+    }
+
+    @Override
+    public ReversalState reversalState(String accountId, String paymentIntentId) {
+        PaymentState payment = paymentState(accountId, paymentIntentId);
+        Optional<ReversalStateReader.Dispute> dispute = payment.disputed()
+                ? latestDispute(accountId, paymentIntentId) : Optional.empty();
+        return new ReversalState(payment.chargeId(), payment.amountMinor(), payment.refundedMinor(), dispute);
+    }
+
+    private Optional<ReversalStateReader.Dispute> latestDispute(String accountId, String paymentIntentId) {
+        try {
+            DisputeCollection page = Dispute.list(DisputeListParams.builder()
+                    .setPaymentIntent(paymentIntentId)
+                    .setLimit(1L)
+                    .build(), options(accountId));
+            return page.getData().stream().findFirst()
+                    .map(d -> new ReversalStateReader.Dispute(d.getId(), d.getStatus(), orZero(d.getAmount())));
+        } catch (StripeException e) {
+            throw failure("list disputes of PaymentIntent " + paymentIntentId + " on " + accountId, e);
         }
     }
 

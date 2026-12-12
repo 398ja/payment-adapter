@@ -246,4 +246,26 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
 
     /** A plan's instalments that minted a voucher, oldest first: what the buyer's detail screen links to. */
     List<StripePurchase> findByRecurringPlanIdAndVoucherIdIsNotNullOrderByCreatedAtAsc(UUID recurringPlanId);
+
+    /**
+     * Delivered purchases still inside the dispute window, oldest first after {@code createdAfter}: one
+     * page of the reversal re-check (payment-adapter#362). A voucher here is spendable, so a refund or
+     * dispute its webhook never delivered would leave it spendable. A lost dispute and a returned gift
+     * are final, so they are not read again. The caller keeps the last {@code createdAt} and {@code id} it saw, so
+     * rows paid in the same instant are neither skipped nor read twice.
+     */
+    @Query("select p from StripePurchase p where p.processor = :processor and p.status in :statuses"
+            + " and p.voucherId is not null and p.paymentIntentId is not null"
+            + " and (p.createdAt > :createdAfter or (p.createdAt = :createdAfter and p.id > :idAfter))"
+            + " and (p.disputeStatus is null or p.disputeStatus <> :lost)"
+            + " and (p.giftOutcome is null or p.giftOutcome <> :returned)"
+            + " order by p.createdAt asc, p.id asc")
+    List<StripePurchase> findDeliveredForReversalRecheck(
+            @Param("processor") String processor,
+            @Param("statuses") java.util.Collection<StripePurchase.Status> statuses,
+            @Param("createdAfter") Instant createdAfter,
+            @Param("idAfter") UUID idAfter,
+            @Param("lost") StripePurchase.DisputeStatus lost,
+            @Param("returned") StripePurchase.GiftOutcome returned,
+            org.springframework.data.domain.Pageable page);
 }
