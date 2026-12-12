@@ -1,0 +1,18 @@
+{
+  "object": "list",
+  "url": "/v1/disputes",
+  "has_more": false,
+  "data": [
+    {
+      "id": "dp_reconcile",
+      "object": "dispute",
+      "amount": 300,
+      "currency": "gbp",
+      "status": "needs_response",
+      "payment_intent": "pi_lost",
+      "charge": "ch_1PgafuB7WZ01zgkWXYmPNZs8",
+      "livemode": false,
+      "created": 1791900500
+    }
+  ]
+}

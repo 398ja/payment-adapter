@@ -1,6 +1,7 @@
 package xyz.tcheeric.payment.adapter.stripe.webhook.reconcile;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -70,6 +71,28 @@ public class StripeReconcileConfiguration {
                 transactions,
                 new ReconcilerSettings(enabled, overlap, grace, initialLookback, lease, pageSize, maxCalls),
                 "reconciler-" + UUID.randomUUID());
+    }
+
+    /**
+     * Re-reads refunds and disputes of delivered purchases (#362), so a lost webhook cannot leave a
+     * disputed voucher spendable. Every 6 h by default ({@code purchase.reversal-recheck.interval}),
+     * over Stripe's 120-day dispute window.
+     */
+    @Bean
+    ReversalRecheck reversalRecheck(StripePurchaseRepository purchases, StripeReconcileSource stripe,
+            StripePurchaseListener listener, PlatformTransactionManager transactionManager,
+            ObjectProvider<MeterRegistry> registry,
+            @Value("${purchase.reversal-recheck.enabled:true}") boolean enabled,
+            @Value("${purchase.reversal-recheck.dispute-window:P120D}") Duration disputeWindow,
+            @Value("${purchase.reversal-recheck.page-size:100}") int pageSize,
+            @Value("${purchase.reversal-recheck.max-stripe-reads-per-run:5000}") int maxReads) {
+        if (!(stripe instanceof ReversalStateReader reversals)) {
+            throw new IllegalStateException("the Stripe reconcile source cannot read reversals: "
+                    + stripe.getClass().getName());
+        }
+        return new ReversalRecheck(purchases, reversals, listener, new TransactionTemplate(transactionManager),
+                new ReversalRecheckMetrics(registry.getIfAvailable()),
+                new ReversalRecheck.Settings(enabled, disputeWindow, pageSize, maxReads), Clock.systemUTC());
     }
 
     /**

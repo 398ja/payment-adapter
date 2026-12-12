@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -29,6 +30,11 @@ import org.springframework.scheduling.annotation.Scheduled;
  *       no endpoint id configured), else 0.</li>
  * </ul>
  *
+ * <p>{@link #incompleteEndpoints()} names every endpoint known to lose events: one with no endpoint id
+ * configured, or one Stripe says does not deliver a handled event. {@link WebhookSubscriptionHealth}
+ * fails readiness on it in prod (payment-adapter#362). A Stripe read error is not on that list: it
+ * proves nothing about the subscription, so it stays an alert.
+ *
  * <p>Never throws and never blocks startup on Stripe: a broken check is an alert, not an outage. Logs
  * endpoint ids and event names only, never a key or signing secret.
  */
@@ -44,6 +50,7 @@ public class WebhookSubscriptionCheck {
     private final StripeWebhookEndpointReader stripe;
     private final Map<String, AtomicLong> missing = new LinkedHashMap<>();
     private final Map<String, AtomicLong> failed = new LinkedHashMap<>();
+    private final Map<String, String> incomplete = new ConcurrentHashMap<>();
 
     public WebhookSubscriptionCheck(List<StripeWebhookEndpoint> endpoints, StripeWebhookEndpointReader stripe,
             MeterRegistry registry) {
@@ -93,6 +100,7 @@ public class WebhookSubscriptionCheck {
 
     private void check(StripeWebhookEndpoint endpoint) {
         if (!endpoint.isConfigured()) {
+            incomplete.put(endpoint.name(), "no endpoint id configured");
             checkFailed(endpoint, "no endpoint id configured, so its enabled_events cannot be checked");
             return;
         }
@@ -107,13 +115,23 @@ public class WebhookSubscriptionCheck {
         SortedSet<String> notDelivered = subscription.missing(endpoint.handledEvents());
         missing.get(endpoint.name()).set(notDelivered.size());
         if (notDelivered.isEmpty()) {
+            incomplete.remove(endpoint.name());
             log.info("Stripe webhook endpoint {} ({}) delivers all {} handled event types",
                     endpoint.name(), endpoint.endpointId(), endpoint.handledEvents().size());
         } else {
+            incomplete.put(endpoint.name(), "status " + subscription.status() + ", missing " + notDelivered);
             log.warn("[alert] Stripe webhook endpoint {} ({}, status {}) does not deliver {}: those events are"
                             + " lost. Add them to its enabled_events",
                     endpoint.name(), endpoint.endpointId(), subscription.status(), notDelivered);
         }
+    }
+
+    /**
+     * Endpoints known to lose events, by name, with why: no endpoint id, or events Stripe does not
+     * deliver. Empty when every endpoint was verified complete or could not be read.
+     */
+    public Map<String, String> incompleteEndpoints() {
+        return Map.copyOf(incomplete);
     }
 
     private void checkFailed(StripeWebhookEndpoint endpoint, String why) {

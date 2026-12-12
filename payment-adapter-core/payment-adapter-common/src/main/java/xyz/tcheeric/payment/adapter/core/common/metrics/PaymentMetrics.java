@@ -1,10 +1,17 @@
 package xyz.tcheeric.payment.adapter.core.common.metrics;
 
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -90,6 +97,17 @@ public final class PaymentMetrics {
     public static final String RECONCILED = "imani.payments.reconciled";
 
     /**
+     * Epoch seconds of the last webhook whose signature verified, by source (payment-adapter#362).
+     * Prometheus: {@code imani_payment_webhook_last_verified_seconds{source}}. 0 until the first one
+     * since start, so "time since" alerts must ignore 0 and lean on the reversal re-check's drift.
+     */
+    public static final String WEBHOOK_LAST_VERIFIED = "imani.payment.webhook.last.verified.seconds";
+
+    /** One timestamp per registry and source: Micrometer keeps the first object a gauge is bound to. */
+    private static final Map<MeterRegistry, Map<Source, AtomicLong>> LAST_VERIFIED =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    /**
      * How a successful card payment was authenticated (payment-adapter#352). Prometheus:
      * {@code imani_payment_card_authentication_total{result}}. Only {@code authenticated} moves
      * fraud-dispute liability to the issuer, so its share is the stalls' fraud cover.
@@ -160,6 +178,7 @@ public final class PaymentMetrics {
             for (WebhookOutcome outcome : WebhookOutcome.values()) {
                 webhookCounter(source, outcome);
             }
+            lastVerified(source);
         });
         return this;
     }
@@ -251,6 +270,19 @@ public final class PaymentMetrics {
 
     public void webhook(Source source, WebhookOutcome outcome) {
         safely("webhook", () -> webhookCounter(source, outcome).increment());
+        if (outcome == WebhookOutcome.VERIFIED) {
+            safely("webhook last verified", () -> lastVerified(source).set(Instant.now().getEpochSecond()));
+        }
+    }
+
+    private AtomicLong lastVerified(Source source) {
+        AtomicLong value = LAST_VERIFIED.computeIfAbsent(registry, r -> new ConcurrentHashMap<>())
+                .computeIfAbsent(source, s -> new AtomicLong());
+        Gauge.builder(WEBHOOK_LAST_VERIFIED, value, AtomicLong::get)
+                .description("Epoch seconds of the last payment webhook whose signature verified, 0 before the first")
+                .tag("source", label(source))
+                .register(registry);
+        return value;
     }
 
     public void duration(Source source, Stage stage, Duration elapsed) {
