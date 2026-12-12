@@ -115,6 +115,7 @@ public class StallPurchasesController {
      * @param payment {@code PAID} | {@code PARTLY_REFUNDED} | {@code REFUNDED} | {@code DISPUTED},
      *                as the refund-state read words it
      * @param paid_at when this service recorded the payment (the webhook), independent of the issuer
+     * @param backed_minor what is still spendable: paid - refunded - disputed (#365)
      */
     public record StallPurchase(
             String voucher_id,
@@ -124,13 +125,15 @@ public class StallPurchasesController {
             boolean livemode,
             String status,
             String payment,
-            Instant paid_at) {
+            Instant paid_at,
+            long backed_minor) {
 
         static StallPurchase of(StripePurchase p) {
             PurchaseStateController.PurchaseState state = PurchaseStateController.PurchaseState.of(p);
             return new StallPurchase(p.getVoucherId(), p.getPaymentIntentId(), p.getAmountMinor(),
                     p.getCurrency() == null ? null : p.getCurrency().toLowerCase(Locale.ROOT), p.isLivemode(),
-                    p.getStatus() == null ? null : p.getStatus().name(), state.status(), p.getCreatedAt());
+                    p.getStatus() == null ? null : p.getStatus().name(), state.status(), p.getCreatedAt(),
+                    state.backed_minor());
         }
     }
 }

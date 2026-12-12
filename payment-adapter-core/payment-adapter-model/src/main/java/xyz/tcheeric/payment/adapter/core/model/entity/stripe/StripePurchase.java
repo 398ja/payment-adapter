@@ -373,6 +373,13 @@ public class StripePurchase {
         LOST
     }
 
+    /**
+     * The latest dispute's amount (V33, payment-adapter#365), or null: then the whole purchase is
+     * held while disputed, which is what every row disputed before V33 does.
+     */
+    @Column(name = "disputed_amount_minor")
+    private Long disputedAmountMinor;
+
     /** When the latest refund or dispute was recorded. */
     @Column(name = "reversed_at")
     private Instant reversedAt;
