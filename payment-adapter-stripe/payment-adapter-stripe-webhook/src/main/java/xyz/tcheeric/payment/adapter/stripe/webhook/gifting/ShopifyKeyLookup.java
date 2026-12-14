@@ -27,6 +27,13 @@ public final class ShopifyKeyLookup implements Function<String, Optional<Boolean
     private final Duration timeout;
     private final HttpClient http;
 
+    /**
+     * The explicit {@code shopify-keys-url} for an environment that runs no imani-checkout-shopify
+     * registry, so Imani holds no Shopify shop key there. Never a default: imani-deploy's
+     * check-gifting-flags.sh refuses it when the compose file runs the connector.
+     */
+    public static final String NO_REGISTRY = "none";
+
     public ShopifyKeyLookup(String baseUrl, String token, Duration timeout) {
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
         this.token = token == null ? "" : token.trim();
@@ -37,6 +44,9 @@ public final class ShopifyKeyLookup implements Function<String, Optional<Boolean
     @Override
     public Optional<Boolean> apply(String shopKey) {
         String s = shopKey == null ? "" : shopKey.toLowerCase(java.util.Locale.ROOT);
+        if (NO_REGISTRY.equals(baseUrl)) {
+            return s.matches("^[0-9a-f]{64}$") ? Optional.of(false) : Optional.empty();
+        }
         if (baseUrl.isEmpty() || token.isEmpty() || !s.matches("^[0-9a-f]{64}$")) {
             return Optional.empty();
         }

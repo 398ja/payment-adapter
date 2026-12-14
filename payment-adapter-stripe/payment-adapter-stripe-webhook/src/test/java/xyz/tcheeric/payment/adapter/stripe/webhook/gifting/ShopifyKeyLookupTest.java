@@ -29,6 +29,13 @@ class ShopifyKeyLookupTest {
     }
 
     @Test
+    void anEnvironmentWithNoShopifyRegistrySaysSoExplicitly() {
+        assertEquals(Optional.of(false), new ShopifyKeyLookup("none", "", Duration.ofMillis(300)).apply("5".repeat(64)));
+        assertEquals(Optional.empty(), new ShopifyKeyLookup("none", "", Duration.ofMillis(300)).apply("not-hex"));
+        assertEquals(Optional.empty(), new ShopifyKeyLookup("None", "", Duration.ofMillis(300)).apply("5".repeat(64)));
+    }
+
+    @Test
     void aMyshopifyHostIsShopifyWhateverTheRecordSays() {
         assertTrue(BuyerRoleReader.OnlineShop.onShopifyHost("https://olive.myshopify.com"));
         assertTrue(BuyerRoleReader.OnlineShop.onShopifyHost("https://OLIVE.MyShopify.com/shop"));
