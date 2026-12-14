@@ -114,6 +114,17 @@ class StallReversalsControllerTest {
     }
 
     @Test
+    void aDateOnlyEndIsInclusiveOfThatDayAsTheConsoleSendsIt() throws Exception {
+        stubSales();
+        String q = "?from=2026-11-01&to=2026-12-10";
+        ResponseEntity<?> r = controller().reversals(stall, "2026-11-01", "2026-12-10",
+                nip98(STALL_SK, url(q), "GET", NOW));
+        StallReversalsController.Report report = (StallReversalsController.Report) r.getBody();
+        assertEquals(List.of("v-partial-dispute", "v-refund", "v-whole-dispute"),
+                report.entries().stream().map(StallReversalsController.Reversal::voucher_id).toList());
+    }
+
+    @Test
     void aWonDisputeCountsOnlyItsRefund() throws Exception {
         StripePurchase won = sale("v-won", 1000, 200L, false, 1000L, "2026-12-01T10:00:00Z");
         won.setDisputeStatus(StripePurchase.DisputeStatus.WON);

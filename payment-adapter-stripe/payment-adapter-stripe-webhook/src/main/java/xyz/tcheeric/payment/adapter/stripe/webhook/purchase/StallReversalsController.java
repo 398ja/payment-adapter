@@ -115,7 +115,7 @@ public class StallReversalsController {
         Instant toAt;
         try {
             fromAt = instant(from);
-            toAt = instant(to);
+            toAt = endOf(to);
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "from and to must be ISO-8601 dates or instants"));
         }
@@ -137,6 +137,12 @@ public class StallReversalsController {
         if (from != null) query.add("from=" + from);
         if (to != null) query.add("to=" + to);
         return query.isEmpty() ? path : path + "?" + String.join("&", query);
+    }
+
+    /** Exclusive end: a date means through the end of that UTC day (the console sends dates), an instant is as given. */
+    static Instant endOf(String value) {
+        Instant at = instant(value);
+        return at != null && value.length() == 10 ? at.plus(java.time.Duration.ofDays(1)) : at;
     }
 
     /** A date is its start of day in UTC. Null for absent. */
