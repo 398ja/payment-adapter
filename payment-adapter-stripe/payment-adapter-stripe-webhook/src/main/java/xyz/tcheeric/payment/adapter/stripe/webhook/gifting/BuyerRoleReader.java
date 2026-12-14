@@ -228,6 +228,9 @@ public class BuyerRoleReader {
      * The shop plugins that hold S on the merchant's own server (imani-checkout-woo, -magento,
      * -prestashop). imani-checkout-shopify holds S on Imani's infrastructure, so a code gift to a
      * Shopify shop would make Imani custodial of the gift (imani-deploy#639, Eric 2026-12-14).
+     * The same list is imani-wallet's {@code CODE_GIFT_PLATFORMS} (src/lib/onlineShop.ts): keep both in step.
+     * Self-declared by the stall, so it only narrows: {@link GiftingService#codeGiftable} also asks
+     * Imani's Shopify app whether it holds S.
      */
     public static final java.util.Set<String> SELF_HOSTED_PLATFORMS = java.util.Set.of("woocommerce", "wordpress", "magento", "prestashop");
 
@@ -239,6 +242,17 @@ public class BuyerRoleReader {
         /** Fail closed: only a self-hosted plugin platform may receive a code gift. Shopify and unknown are refused. */
         public boolean takesCodeGifts() {
             return platform != null && SELF_HOSTED_PLATFORMS.contains(platform);
+        }
+
+        /** True for a shop on Shopify's own domain, whatever platform the record claims. */
+        public static boolean onShopifyHost(String url) {
+            try {
+                String h = URI.create(url).getHost();
+                h = h == null ? "" : h.toLowerCase(java.util.Locale.ROOT);
+                return h.equals("myshopify.com") || h.endsWith(".myshopify.com");
+            } catch (RuntimeException e) {
+                return true;
+            }
         }
     }
 

@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Code gifts only for shops whose key S Imani does not hold (imani-deploy#639, Eric 2026-12-14).
+  A code gift is sold only when the stall's signed `online_shop.platform` names a self-hosted plugin
+  (woocommerce, wordpress, magento, prestashop), the shop is not on `*.myshopify.com`, and
+  imani-checkout-shopify answers `{"held": false}` at `GET /internal/v1/shop-keys/{S}`
+  (`purchase.gifting.shopify-keys-url` and `-token`). Shopify, an unknown platform, a held key or an
+  unreachable lookup is refused (409 SHOP_UNAVAILABLE). Support note: a code-gift draft created for
+  such a shop before this release now fails at pay with 409 SHOP_CHANGED. Nothing was charged, and
+  the buyer can start again with a voucher.
+
 ### Fixed
 
 - A partial dispute no longer freezes the whole card voucher: `backed_minor` is now

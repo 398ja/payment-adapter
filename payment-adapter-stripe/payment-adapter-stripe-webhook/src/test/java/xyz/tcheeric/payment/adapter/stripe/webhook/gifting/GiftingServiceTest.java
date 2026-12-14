@@ -102,12 +102,15 @@ class GiftingServiceTest {
                     return mailerAccepts;
                 }, WALLET + "/")
                 .withStallValidity(pk -> stallValidity.get())
-                .withCodeGifts(true, pk -> STALL.equals(pk) ? shop.get() : Optional.empty());
+                .withCodeGifts(true, pk -> STALL.equals(pk) ? shop.get() : Optional.empty())
+                .withShopifyKeys(s -> shopifyHeld.get());
     }
 
     static final String S = "5".repeat(64);
     final AtomicReference<Optional<BuyerRoleReader.OnlineShop>> shop =
             new AtomicReference<>(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce")));
+    /** imani-deploy#639: what Imani's Shopify app answers for S. */
+    private final AtomicReference<Optional<Boolean>> shopifyHeld = new AtomicReference<>(Optional.of(false));
 
     /** The stall's signed voucher validity (days, 0 = never); empty = the gateway could not say. */
     private final AtomicReference<java.util.OptionalInt> stallValidity = new AtomicReference<>(java.util.OptionalInt.of(90));
@@ -664,6 +667,42 @@ class GiftingServiceTest {
         var a = service.create(code("bob@example.com"), null);
         assertTrue(a.status().is2xxSuccessful(), String.valueOf(a.status()));
         assertEquals(1, store.size());
+    }
+
+    @Test
+    void aStallClaimingWooWhoseKeyImanisShopifyAppHoldsGetsNoCode() {
+        // ram's review: the platform is self-declared. Imani's Shopify registry is the evidence.
+        shopifyHeld.set(Optional.of(true));
+        var a = service.create(code("bob@example.com"), null);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_UNAVAILABLE, error(a));
+        assertTrue(store.isEmpty());
+    }
+
+    @Test
+    void aStallClaimingWooOnAMyshopifyHostGetsNoCode() {
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive-store.myshopify.com", S, "woocommerce")));
+        var a = service.create(code("bob@example.com"), null);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_UNAVAILABLE, error(a));
+        assertTrue(store.isEmpty());
+    }
+
+    @Test
+    void anUnreachableShopifyRegistryRefusesTheCode() {
+        shopifyHeld.set(Optional.empty());
+        assertEquals(HttpStatus.CONFLICT, service.create(code("bob@example.com"), null).status());
+        assertTrue(store.isEmpty());
+    }
+
+    @Test
+    void theKeyTurningUpInTheShopifyRegistryBeforePayRefusesWith409() {
+        UUID id = UUID.fromString((String) body(service.create(code("bob@example.com"), null)).get("draftId"));
+        shopifyHeld.set(Optional.of(true));
+        var a = service.pay(id, LINK);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_CHANGED, error(a));
+        assertTrue(mails.isEmpty());
     }
 
     @Test
