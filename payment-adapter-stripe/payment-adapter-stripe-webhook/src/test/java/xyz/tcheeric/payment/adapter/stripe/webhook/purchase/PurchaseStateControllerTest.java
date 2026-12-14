@@ -60,7 +60,11 @@ class PurchaseStateControllerTest {
         return new PurchaseStateController(purchases,
                 new Nip98Verifier(Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC)),
                 List.of(ORIGIN + "/"),
-                new PurchaseStateController.Credentials(readToken, consoleToken, ISSUER, OPERATOR));
+                new PurchaseStateController.Credentials(readToken, consoleToken, ISSUER, OPERATOR))
+                // payment-adapter#366: a fixed clock inside the unsigned-read window, so these
+                // pre-#366 holder tests do not start failing when the window closes.
+                .holderLegacyUntil(PurchaseStateController.DEFAULT_HOLDER_LEGACY_UNTIL,
+                        Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC));
     }
 
     static String nip98(byte[] sk, String url, String method, long createdAt) throws Exception {

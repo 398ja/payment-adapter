@@ -43,6 +43,11 @@ import xyz.tcheeric.payment.adapter.stripe.webhook.gifting.Nip98Verifier;
  *       <purchase.state.console-token>}. Unset, or equal to the issuer's, operator's or read token,
  *       refuses every console call (503), so the console never shares a credential with a writer
  *       or with the gateway.</li>
+ *   <li><b>A voucher's holder</b> (payment-adapter#366): {@code GET /holder/{ref}} with a NIP-98
+ *       event signed by the purchase's recipient key (the buyer's, or the gift recipient's), for this
+ *       exact URL and {@code GET}. Any other signer, or a purchase with no recipient key (claim-link
+ *       delivery), reads 404, the same as an unknown ref. Unsigned reads are accepted only until
+ *       {@code purchase.state.holder.legacy-until}, for wallets older than the signing release.</li>
  * </ul>
  *
  * <p>PayPal purchases live in {@code stripe_purchase} too (V23, {@code processor = 'paypal'}) with
@@ -65,6 +70,10 @@ public class PurchaseStateController {
     private final List<String> publicOrigins;
     private final byte[] readToken;
     private final byte[] consoleToken;
+    /** Default end of unsigned holder reads (payment-adapter#366): six weeks after the rc3 wallet. */
+    public static final Instant DEFAULT_HOLDER_LEGACY_UNTIL = Instant.parse("2027-01-31T00:00:00Z");
+    private Instant holderLegacyUntil = DEFAULT_HOLDER_LEGACY_UNTIL;
+    private java.time.Clock clock = java.time.Clock.systemUTC();
     private final xyz.tcheeric.payment.adapter.stripe.webhook.gifting.RateLimiter holderLimit =
             new xyz.tcheeric.payment.adapter.stripe.webhook.gifting.RateLimiter(30, 0.5, java.time.Clock.systemUTC());
 
@@ -74,9 +83,28 @@ public class PurchaseStateController {
             @org.springframework.beans.factory.annotation.Value("${purchase.state.read-token:}") String readToken,
             @org.springframework.beans.factory.annotation.Value("${purchase.api.token:}") String issuerToken,
             @org.springframework.beans.factory.annotation.Value("${purchase.operator.token:}") String operatorToken,
-            @org.springframework.beans.factory.annotation.Value("${purchase.state.console-token:}") String consoleToken) {
+            @org.springframework.beans.factory.annotation.Value("${purchase.state.console-token:}") String consoleToken,
+            @org.springframework.beans.factory.annotation.Value("${purchase.state.holder.legacy-until:2027-01-31T00:00:00Z}")
+            String holderLegacyUntil) {
         this(purchases, new Nip98Verifier(), publicOrigins, new Credentials(readToken, consoleToken, issuerToken,
                 operatorToken));
+        holderLegacyUntil(holderLegacyUntil == null || holderLegacyUntil.isBlank() ? null
+                : Instant.parse(holderLegacyUntil.trim()), java.time.Clock.systemUTC());
+    }
+
+    /**
+     * Until when an unsigned holder read is still answered (payment-adapter#366), and the clock that
+     * decides it. {@code null} closes it now: every holder read must be signed.
+     */
+    public PurchaseStateController holderLegacyUntil(Instant until, java.time.Clock clock) {
+        this.holderLegacyUntil = until;
+        this.clock = clock;
+        if (until == null) {
+            log.info("Unsigned holder purchase-state reads are closed; {}/holder/* needs NIP-98", PREFIX);
+        } else {
+            log.info("Unsigned holder purchase-state reads accepted until {} (payment-adapter#366)", until);
+        }
+        return this;
     }
 
     public PurchaseStateController(StripePurchaseRepository purchases, Nip98Verifier nip98,
@@ -250,13 +278,21 @@ public class PurchaseStateController {
 
     /**
      * What a voucher's HOLDER may know about its own payment (imani-wallet#277): status and amounts,
-     * nothing else (no voucher id, no stall, no account). The {@code pi_} is the capability: it is
-     * carried only inside the signed voucher and on the stall's Stripe account, and is not guessable.
-     * Rate limited per client address. An unknown ref and a malformed one both answer 404, so the
-     * route cannot be used to tell the two apart.
+     * nothing else (no voucher id, no stall, no account). Rate limited per client address.
+     *
+     * <p>payment-adapter#366: the {@code pi_} is inside the voucher token, so anyone who ever saw the
+     * token (a previous holder, a shared screenshot) could keep watching its payment. A read is now
+     * signed with NIP-98 by the purchase's recipient key, for this URL and {@code GET}. A signed read by
+     * any other key, of a purchase with no recipient key, of an unknown ref or of a malformed one all
+     * answer 404, so the route tells nothing apart. A bad or missing signature is 401, except that until
+     * {@code purchase.state.holder.legacy-until} an UNSIGNED read is answered as before, with
+     * {@code Deprecation} and {@code Sunset} headers, so wallets older than the signing release keep
+     * their badge during the rollout.
      */
     @GetMapping("/holder/{ref}")
-    public ResponseEntity<?> forHolder(@PathVariable String ref, jakarta.servlet.http.HttpServletRequest http) {
+    public ResponseEntity<?> forHolder(@PathVariable String ref,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            jakarta.servlet.http.HttpServletRequest http) {
         // Per client, not per edge: behind nginx the remote address is the proxy's, so the same
         // rule as gifting (first X-Forwarded-For hop) keeps one abuser from locking everyone out.
         String ip = http == null ? "unknown"
@@ -265,11 +301,41 @@ public class PurchaseStateController {
         if (!holderLimit.tryAcquire(ip)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).build();
         }
+        if (authorization == null || authorization.isBlank()) {
+            return unsignedHolderRead(ref);
+        }
+        Optional<String> signer = signerFor(authorization, PREFIX + "/holder/" + ref);
+        if (signer.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "NIP-98 authorization required"));
+        }
         if (!ProcessorReference.isWellFormed(ref)) {
             return ResponseEntity.notFound().build();
         }
         return purchases.findByPaymentIntentId(ref)
+                .filter(p -> p.getRecipientPubkey() != null && p.getRecipientPubkey().equalsIgnoreCase(signer.get()))
                 .<ResponseEntity<?>>map(p -> ResponseEntity.ok(HolderState.of(PurchaseState.of(p))))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /** The pre-#366 unsigned read, for tests and older callers. */
+    public ResponseEntity<?> forHolder(String ref, jakarta.servlet.http.HttpServletRequest http) {
+        return forHolder(ref, null, http);
+    }
+
+    private ResponseEntity<?> unsignedHolderRead(String ref) {
+        Instant until = holderLegacyUntil;
+        if (until == null || !clock.instant().isBefore(until)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "NIP-98 authorization required"));
+        }
+        log.info("purchase_state_holder_unsigned_read legacy_until={}", until);
+        if (!ProcessorReference.isWellFormed(ref)) {
+            return ResponseEntity.notFound().build();
+        }
+        String sunset = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+                .format(until.atZone(java.time.ZoneOffset.UTC));
+        return purchases.findByPaymentIntentId(ref)
+                .<ResponseEntity<?>>map(p -> ResponseEntity.ok().header("Deprecation", "true")
+                        .header("Sunset", sunset).body(HolderState.of(PurchaseState.of(p))))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
