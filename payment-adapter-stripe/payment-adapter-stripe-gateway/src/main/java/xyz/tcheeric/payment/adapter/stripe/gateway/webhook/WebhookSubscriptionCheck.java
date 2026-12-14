@@ -26,8 +26,10 @@ import org.springframework.scheduling.annotation.Scheduled;
  * <ul>
  *   <li>{@value #MISSING}: handled events the endpoint does not deliver (all of them when it is
  *       disabled). Held at its last value while Stripe cannot be read.</li>
- *   <li>{@value #CHECK_FAILED}: 1 when the last check could not read the endpoint (Stripe error, or
- *       no endpoint id configured), else 0.</li>
+ *   <li>{@value #CHECK_FAILED}: 1 when the last check did not pass: it could not read the endpoint
+ *       (Stripe error, or no endpoint id configured), or it read it and found handled events missing
+ *       (imani-deploy#688: in the rc2 preprod window this stayed 0 for an endpoint missing 6 events,
+ *       so anything watching only this gauge saw a pass). Else 0. {@value #MISSING} says how many.</li>
  * </ul>
  *
  * <p>{@link #incompleteEndpoints()} names every endpoint known to lose events: one with no endpoint id
@@ -111,9 +113,9 @@ public class WebhookSubscriptionCheck {
             checkFailed(endpoint, e.getMessage());
             return;
         }
-        failed.get(endpoint.name()).set(0);
         SortedSet<String> notDelivered = subscription.missing(endpoint.handledEvents());
         missing.get(endpoint.name()).set(notDelivered.size());
+        failed.get(endpoint.name()).set(notDelivered.isEmpty() ? 0 : 1);
         if (notDelivered.isEmpty()) {
             incomplete.remove(endpoint.name());
             log.info("Stripe webhook endpoint {} ({}) delivers all {} handled event types",
