@@ -329,7 +329,9 @@ public class GiftingService {
                 return Answer.error(HttpStatus.BAD_REQUEST, "a code gift is sent by email");
             }
             Optional<BuyerRoleReader.OnlineShop> shop = onlineShops.apply(stall);
-            if (shop.isEmpty()) {
+            // #639: a code gift only to a self-hosted shop plugin (the shop holds S). Shopify keeps S
+            // on Imani's servers and an unknown platform is not trusted: both refused, fail closed.
+            if (shop.isEmpty() || !shop.get().takesCodeGifts()) {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_UNAVAILABLE);
             }
             d.setGiftKind(PurchaseDraft.CODE);
@@ -502,7 +504,7 @@ public class GiftingService {
         // The shop must still be there, with the same S, when the buyer pays (spec §1).
         if (PurchaseDraft.CODE.equals(d.getGiftKind())) {
             Optional<BuyerRoleReader.OnlineShop> shop = codeGifts ? onlineShops.apply(d.getStallPubkey()) : Optional.empty();
-            if (shop.isEmpty() || !shop.get().redeemKey().equals(d.getShopKey())) {
+            if (shop.isEmpty() || !shop.get().takesCodeGifts() || !shop.get().redeemKey().equals(d.getShopKey())) {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_CHANGED);
             }
         }

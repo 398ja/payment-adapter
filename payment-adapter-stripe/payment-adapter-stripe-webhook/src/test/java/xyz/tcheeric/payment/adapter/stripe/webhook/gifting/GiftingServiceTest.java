@@ -107,7 +107,7 @@ class GiftingServiceTest {
 
     static final String S = "5".repeat(64);
     final AtomicReference<Optional<BuyerRoleReader.OnlineShop>> shop =
-            new AtomicReference<>(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S)));
+            new AtomicReference<>(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce")));
 
     /** The stall's signed voucher validity (days, 0 = never); empty = the gateway could not say. */
     private final AtomicReference<java.util.OptionalInt> stallValidity = new AtomicReference<>(java.util.OptionalInt.of(90));
@@ -646,6 +646,36 @@ class GiftingServiceTest {
         assertTrue(store.isEmpty());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"shopify", "", "bigcommerce"})
+    void aShopifyOrUnknownPlatformShopGetsNoCode(String platform) {
+        // #639: Shopify holds S on Imani's servers, an unknown platform is not trusted. Fail closed.
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, platform)));
+        var a = service.create(code("bob@example.com"), null);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_UNAVAILABLE, error(a));
+        assertTrue(store.isEmpty());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"woocommerce", "wordpress", "magento", "prestashop"})
+    void aSelfHostedPluginShopGetsACode(String platform) {
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, platform)));
+        var a = service.create(code("bob@example.com"), null);
+        assertTrue(a.status().is2xxSuccessful(), String.valueOf(a.status()));
+        assertEquals(1, store.size());
+    }
+
+    @Test
+    void theShopTurningShopifyBeforePayRefusesWith409() {
+        UUID id = UUID.fromString((String) body(service.create(code("bob@example.com"), null)).get("draftId"));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "shopify")));
+        var a = service.pay(id, LINK);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_CHANGED, error(a));
+        assertTrue(mails.isEmpty());
+    }
+
     @Test
     void codeGiftsOffRefusesAndUnknownGiftIsBadRequest() {
         service.withCodeGifts(false, pk -> shop.get());
@@ -682,7 +712,7 @@ class GiftingServiceTest {
     @Test
     void theShopMovingBeforePayRefusesWith409() {
         UUID id = UUID.fromString((String) body(service.create(code("bob@example.com"), null)).get("draftId"));
-        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", "6".repeat(64))));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", "6".repeat(64), "woocommerce")));
         var a = service.pay(id, LINK);
         assertEquals(HttpStatus.CONFLICT, a.status());
         assertEquals(GiftingService.SHOP_CHANGED, error(a));
