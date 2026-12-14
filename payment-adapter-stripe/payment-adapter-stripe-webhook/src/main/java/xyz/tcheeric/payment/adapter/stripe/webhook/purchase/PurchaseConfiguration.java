@@ -223,9 +223,13 @@ public class PurchaseConfiguration {
             GatewayFulfilmentClient fulfilment,
             ObjectProvider<xyz.tcheeric.payment.adapter.core.model.repository.PurchaseDraftRepository> drafts,
             // The same value the checkout service stamps sessions with (StripeGatewayProperties).
-            @org.springframework.beans.factory.annotation.Value("${stripe.environment:}") String environment) {
+            @org.springframework.beans.factory.annotation.Value("${stripe.environment:}") String environment,
+            // imani-wallet#816: gateway-customer, whose event index the wallets' DM poll reads. Empty: off.
+            @org.springframework.beans.factory.annotation.Value("${purchase.notify.index-url:}") String noticeIndexUrl) {
         return new RecordingPurchaseListener(purchases, accounts, fulfilment).withDrafts(drafts.getIfAvailable())
-                .withEnvironment(environment);
+                .withEnvironment(environment)
+                .withNotifier(NostrCardPaymentNotifier.configured(noticeIndexUrl, gatewayPrivateKey, fulfilment,
+                        Duration.ofSeconds(gatewayTimeoutSeconds)));
     }
 
     /**

@@ -77,6 +77,14 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         return this;
     }
 
+    /** Who is told about refunds and disputes (imani-wallet#816). NONE until wired. */
+    private CardPaymentNotifier notifier = CardPaymentNotifier.NONE;
+
+    public RecordingPurchaseListener withNotifier(CardPaymentNotifier notifier) {
+        this.notifier = notifier == null ? CardPaymentNotifier.NONE : notifier;
+        return this;
+    }
+
     /** Where the gifting draft id rides on the Checkout Session: the ONLY gift metadata Stripe sees. */
     static final String DRAFT_ID = "draft_id";
 
@@ -356,6 +364,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
             return;
         }
         StripePurchase row = found.get();
+        CardPaymentNotice.Snapshot before = CardPaymentNotice.Snapshot.of(row);
         if (reversal.disputed()) {
             row.setDisputed(true);
             row.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
@@ -379,6 +388,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         log.info("Purchase {} {}: status {}, refunded {} of {}, disputed {}",
                 row.getEventId(), reversal.disputed() ? "disputed" : "refunded", row.getStatus(),
                 row.getRefundedAmountMinor(), row.getAmountMinor(), row.isDisputed());
+        CardPaymentNotifier.AfterCommit.run(CardPaymentNotifier.plan(reversal.eventId(), row, before), notifier);
     }
 
     /**
@@ -405,6 +415,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         if (closure == DisputeClosure.UNKNOWN) {
             reportUnknownDisputeStatus(eventId, row, stripeStatus);
         }
+        CardPaymentNotice.Snapshot before = CardPaymentNotice.Snapshot.of(row);
         if (!applyDisputeClosure(row, closure)) {
             return;
         }
@@ -412,6 +423,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         row.setUpdatedAt(Instant.now());
         purchases.save(row);
         log.info("Purchase {} dispute closed as {}: {}", row.getEventId(), stripeStatus, row.getDisputeStatus());
+        CardPaymentNotifier.AfterCommit.run(CardPaymentNotifier.plan(eventId, row, before), notifier);
     }
 
     /** Counts dispute statuses {@link DisputeClosure} does not know, tagged with the raw status. */

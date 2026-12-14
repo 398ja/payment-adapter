@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Refund and dispute notices (imani-wallet#816, #361 finding 2). On a refund (full or partial), a
+  dispute opened, won or lost, the stall and the voucher's holder each get a NIP-17 DM
+  (`imani-card-payment-notice/1`) sealed by `purchase.gateway.private-key` and handed to
+  gateway-customer's event index, where the wallet's DM poll reads. Fiat minor units and the
+  voucher id only, no Stripe ids. Sent once per change of state, so Stripe redeliveries and the
+  #368 re-check send nothing more. Off until `purchase.notify.index-url` (gateway-customer base
+  URL, env `PURCHASE_NOTIFY_INDEX_URL`) is set.
+
 ### Fixed
 
 - A partial dispute no longer freezes the whole card voucher: `backed_minor` is now
