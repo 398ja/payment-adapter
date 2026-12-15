@@ -74,6 +74,8 @@ public class PurchaseStateController {
     public static final Instant DEFAULT_HOLDER_LEGACY_UNTIL = Instant.parse("2027-01-31T00:00:00Z");
     private Instant holderLegacyUntil = DEFAULT_HOLDER_LEGACY_UNTIL;
     private java.time.Clock clock = java.time.Clock.systemUTC();
+    /** Holder-read NIP-98 ids already answered: an exact replay is a 401, like the other NIP-98 routes. */
+    private SeenEventIds holderSeen = new SeenEventIds(clock);
     private final xyz.tcheeric.payment.adapter.stripe.webhook.gifting.RateLimiter holderLimit =
             new xyz.tcheeric.payment.adapter.stripe.webhook.gifting.RateLimiter(30, 0.5, java.time.Clock.systemUTC());
 
@@ -99,6 +101,7 @@ public class PurchaseStateController {
     public PurchaseStateController holderLegacyUntil(Instant until, java.time.Clock clock) {
         this.holderLegacyUntil = until;
         this.clock = clock;
+        this.holderSeen = new SeenEventIds(clock);
         if (until == null) {
             log.info("Unsigned holder purchase-state reads are closed; {}/holder/* needs NIP-98", PREFIX);
         } else {
@@ -308,6 +311,12 @@ public class PurchaseStateController {
         if (signer.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "NIP-98 authorization required"));
         }
+        // Only a verified event is remembered, so a forged header cannot burn a real id.
+        String eventId = eventId(authorization);
+        if (eventId == null || !holderSeen.firstUse(eventId)) {
+            log.info("purchase_state_holder_replay_refused");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "NIP-98 event already used"));
+        }
         if (!ProcessorReference.isWellFormed(ref)) {
             return ResponseEntity.notFound().build();
         }
@@ -350,6 +359,21 @@ public class PurchaseStateController {
         static HolderState of(PurchaseState s) {
             return new HolderState(s.paid_minor(), s.currency(), s.refunded_amount_minor(), s.disputed(),
                     s.backed_minor(), s.status(), s.reversed_at(), s.at_risk(), s.dispute_status());
+        }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper EVENT_READER =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** The id of an already verified NIP-98 header, or null. */
+    private static String eventId(String authorization) {
+        try {
+            String id = EVENT_READER
+                    .readTree(java.util.Base64.getDecoder().decode(authorization.substring(6).trim()))
+                    .path("id").asText("");
+            return HEX64.matcher(id.toLowerCase(java.util.Locale.ROOT)).matches() ? id : null;
+        } catch (Exception e) {
+            return null;
         }
     }
 

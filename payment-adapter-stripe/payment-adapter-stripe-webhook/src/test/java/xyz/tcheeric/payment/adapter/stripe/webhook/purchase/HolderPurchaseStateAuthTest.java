@@ -109,4 +109,22 @@ class HolderPurchaseStateAuthTest {
         assertEquals(401, controller(null).forHolder(REF, null, null).getStatusCode().value(), "window off");
         verify(purchases, never()).findByPaymentIntentId(any());
     }
+
+    @Test
+    void theSameSignedEventTwiceIsRefusedTheSecondTime() throws Exception {
+        PurchaseStateController c = controller(null);
+        String header = nip98(HOLDER_SK, URL, "GET", NOW);
+
+        assertEquals(200, c.forHolder(REF, header, null).getStatusCode().value());
+        assertEquals(401, c.forHolder(REF, header, null).getStatusCode().value(), "an exact replay");
+        assertEquals(200, c.forHolder(REF, nip98(HOLDER_SK, URL, "GET", NOW - 1), null).getStatusCode().value(),
+                "a fresh event from the same key");
+    }
+
+    @Test
+    void aBadSignatureDoesNotBurnTheRealEventId() throws Exception {
+        PurchaseStateController c = controller(null);
+        assertEquals(401, c.forHolder(REF, nip98(HOLDER_SK, URL, "POST", NOW), null).getStatusCode().value());
+        assertEquals(200, c.forHolder(REF, nip98(HOLDER_SK, URL, "GET", NOW), null).getStatusCode().value());
+    }
 }
