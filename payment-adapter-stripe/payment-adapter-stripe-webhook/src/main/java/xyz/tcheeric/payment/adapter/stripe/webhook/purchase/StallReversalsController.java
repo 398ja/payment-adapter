@@ -47,6 +47,7 @@ public class StallReversalsController {
 
     public static final String PATH = PurchaseStateController.PREFIX + "/stall/{stallPubkey}/reversals";
     static final int MAX_ENTRIES = 200;
+    static final Instant FAR_FUTURE = Instant.parse("9999-12-31T00:00:00Z");
     private static final Pattern HEX64 = Pattern.compile("^[0-9a-f]{64}$");
 
     private final StripePurchaseRepository purchases;
@@ -119,16 +120,17 @@ public class StallReversalsController {
         } catch (DateTimeParseException e) {
             return ResponseEntity.badRequest().body(Map.of("error", "from and to must be ISO-8601 dates or instants"));
         }
-        List<Reversal> entries = purchases.findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(stall)
+        Instant lo = fromAt == null ? Instant.EPOCH : fromAt;
+        Instant hi = toAt == null ? FAR_FUTURE : toAt;
+        // Totals cover every reversal in the period. Only the entry list is capped, and says so.
+        List<Reversal> all = purchases.findReversedByStall(stall, lo, hi)
                 .stream()
                 .map(Reversal::of)
                 .flatMap(Optional::stream)
-                .filter(r -> fromAt == null || (r.reversed_at() != null && !r.reversed_at().isBefore(fromAt)))
-                .filter(r -> toAt == null || (r.reversed_at() != null && r.reversed_at().isBefore(toAt)))
-                .sorted(Comparator.comparing(Reversal::reversed_at, Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(MAX_ENTRIES)
+                .filter(r -> r.reversed_at() != null && !r.reversed_at().isBefore(lo) && r.reversed_at().isBefore(hi))
+                .sorted(Comparator.comparing(Reversal::reversed_at, Comparator.reverseOrder()))
                 .toList();
-        return ResponseEntity.ok(Report.of(stall, entries));
+        return ResponseEntity.ok(Report.of(stall, all, MAX_ENTRIES));
     }
 
     private static String pathAndQuery(String stallPubkey, String from, String to) {
@@ -198,17 +200,22 @@ public class StallReversalsController {
     public record Total(String currency, long amount_minor, int count) {
     }
 
-    public record Report(String stall_pubkey, List<Total> totals, List<Reversal> entries) {
-        static Report of(String stall, List<Reversal> entries) {
+    /**
+     * @param totals over every reversal in the period, never only the listed entries
+     * @param entries newest first, at most {@link #MAX_ENTRIES}
+     * @param truncated true when more reversals exist than {@code entries} lists (narrow the period to see them)
+     */
+    public record Report(String stall_pubkey, List<Total> totals, List<Reversal> entries, boolean truncated) {
+        static Report of(String stall, List<Reversal> all, int max) {
             Map<String, long[]> sums = new LinkedHashMap<>();
-            for (Reversal r : entries) {
+            for (Reversal r : all) {
                 long[] sum = sums.computeIfAbsent(String.valueOf(r.currency()), k -> new long[2]);
                 sum[0] += r.amount_minor();
                 sum[1]++;
             }
             List<Total> totals = sums.entrySet().stream()
                     .map(e -> new Total(e.getKey(), e.getValue()[0], (int) e.getValue()[1])).toList();
-            return new Report(stall, totals, entries);
+            return new Report(stall, totals, all.stream().limit(max).toList(), all.size() > max);
         }
     }
 }

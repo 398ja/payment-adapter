@@ -3,6 +3,7 @@ package xyz.tcheeric.payment.adapter.stripe.webhook.purchase;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -65,7 +66,7 @@ class StallReversalsControllerTest {
     }
 
     void stubSales() {
-        when(purchases.findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(stall)).thenReturn(List.of(
+        when(purchases.findReversedByStall(eq(stall), any(), any())).thenReturn(List.of(
                 sale("v-paid", 1000, null, false, null, null),
                 sale("v-refund", 1000, 300L, false, null, "2026-12-01T10:00:00Z"),
                 sale("v-partial-dispute", 2000, null, true, 500L, "2026-12-10T10:00:00Z"),
@@ -125,10 +126,34 @@ class StallReversalsControllerTest {
     }
 
     @Test
+    void totalsCoverEveryReversalAndACappedListSaysItIsTruncated() throws Exception {
+        java.util.List<StripePurchase> many = new java.util.ArrayList<>();
+        for (int i = 0; i < StallReversalsController.MAX_ENTRIES + 50; i++) {
+            many.add(sale("v-" + i, 1000, 100L, false, null, Instant.parse("2026-12-01T00:00:00Z").plusSeconds(i).toString()));
+        }
+        when(purchases.findReversedByStall(eq(stall), any(), any())).thenReturn(many);
+        StallReversalsController.Report report = (StallReversalsController.Report) controller()
+                .reversals(stall, null, null, "Bearer " + CONSOLE).getBody();
+        assertEquals(StallReversalsController.MAX_ENTRIES, report.entries().size());
+        assertEquals(true, report.truncated());
+        assertEquals(List.of(new StallReversalsController.Total("gbp", 25_000, 250)), report.totals());
+        assertEquals("v-249", report.entries().get(0).voucher_id());
+    }
+
+    @Test
+    void theQueryIsByReversalDateNotBySaleDate() throws Exception {
+        when(purchases.findReversedByStall(eq(stall), any(), any())).thenReturn(List.of());
+        controller().reversals(stall, "2026-12-01", "2026-12-05", "Bearer " + CONSOLE);
+        verify(purchases).findReversedByStall(stall, Instant.parse("2026-12-01T00:00:00Z"),
+                Instant.parse("2026-12-06T00:00:00Z"));
+        verify(purchases, never()).findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(any());
+    }
+
+    @Test
     void aWonDisputeCountsOnlyItsRefund() throws Exception {
         StripePurchase won = sale("v-won", 1000, 200L, false, 1000L, "2026-12-01T10:00:00Z");
         won.setDisputeStatus(StripePurchase.DisputeStatus.WON);
-        when(purchases.findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(stall)).thenReturn(List.of(won));
+        when(purchases.findReversedByStall(eq(stall), any(), any())).thenReturn(List.of(won));
         StallReversalsController.Report report = (StallReversalsController.Report) controller()
                 .reversals(stall, null, null, "Bearer " + CONSOLE).getBody();
         assertEquals(1, report.entries().size());
