@@ -86,6 +86,23 @@ class PurchaseCheckoutControllerTest {
                 eq(null), eq(Map.of("buyer_pubkey", BUYER)));
     }
 
+    // imani-wallet#834: a till sale's nonce reaches the session as imani_sale (the gateway client copies it to the PI).
+    @Test
+    void aTillSaleCarriesItsNonceAsImaniSale() {
+        controller.start(new PurchaseCheckoutController.PurchaseRequest(STALL, 2500L, BUYER, null, null, null, null, "sale_01-A"));
+
+        verify(checkout).createPurchaseSession(anyString(), eq(2500), eq("Voucher"), eq("gbp"), eq("acct_1"),
+                eq(null), eq(Map.of("buyer_pubkey", BUYER, "imani_sale", "sale_01-A")));
+    }
+
+    @Test
+    void aMalformedSaleNonceIsDropped() {
+        controller.start(new PurchaseCheckoutController.PurchaseRequest(STALL, 2500L, BUYER, null, null, null, null, "bad nonce'"));
+
+        verify(checkout).createPurchaseSession(anyString(), eq(2500), eq("Voucher"), eq("gbp"), eq("acct_1"),
+                eq(null), eq(Map.of("buyer_pubkey", BUYER)));
+    }
+
     @Test
     void aStripeOutageAnswersAFast503WithRetryAfter() {
         // payment-adapter#274 (S9): an outage is not the buyer's mistake. 503 + Retry-After says
