@@ -205,6 +205,21 @@ class PurchaseStateControllerTest {
     }
 
     @Test
+    void aHolderReadsTheDisputeStatusSoAForgedWonNoticeCanBeRefused() throws Exception {
+        // imani-wallet#836 review: the wallet confirms a dispute notice against dispute_status.
+        xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase won = purchase(1000, null, false);
+        won.setDisputeStatus(xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase.DisputeStatus.WON);
+        when(purchases.findByPaymentIntentId("pi_3Won")).thenReturn(Optional.of(won));
+        xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase refunded = purchase(1000, 1000L, false);
+        when(purchases.findByPaymentIntentId("pi_3Ref")).thenReturn(Optional.of(refunded));
+
+        assertEquals("WON", ((PurchaseStateController.HolderState) controller.forHolder("pi_3Won", null).getBody()).dispute_status());
+        PurchaseStateController.HolderState r = (PurchaseStateController.HolderState) controller.forHolder("pi_3Ref", null).getBody();
+        assertEquals("REFUNDED", r.status());
+        assertEquals(null, r.dispute_status());
+    }
+
+    @Test
     void aHolderGets404ForUnknownAndMalformedAlike() {
         when(purchases.findByPaymentIntentId(any())).thenReturn(Optional.empty());
         assertEquals(404, controller.forHolder("pi_nope", null).getStatusCode().value());

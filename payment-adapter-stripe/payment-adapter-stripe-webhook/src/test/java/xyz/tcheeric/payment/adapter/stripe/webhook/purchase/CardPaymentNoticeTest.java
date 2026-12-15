@@ -157,10 +157,78 @@ class CardPaymentNoticeTest {
 
     @Test
     void theNoticeIdIsStablePerFactAndAudience() {
-        String a = CardPaymentNotice.noticeId("evt_1", CardPaymentNotice.Kind.REFUNDED, CardPaymentNotice.Audience.STALL);
-        assertEquals(a, CardPaymentNotice.noticeId("evt_1", CardPaymentNotice.Kind.REFUNDED, CardPaymentNotice.Audience.STALL));
-        assertNotEquals(a, CardPaymentNotice.noticeId("evt_1", CardPaymentNotice.Kind.REFUNDED, CardPaymentNotice.Audience.HOLDER));
+        row.setRefundedAmountMinor(300L);
+        String a = CardPaymentNotice.noticeId(row, CardPaymentNotice.Kind.PARTLY_REFUNDED, CardPaymentNotice.Audience.STALL);
+        assertEquals(a, CardPaymentNotice.noticeId(row, CardPaymentNotice.Kind.PARTLY_REFUNDED, CardPaymentNotice.Audience.STALL));
+        assertNotEquals(a, CardPaymentNotice.noticeId(row, CardPaymentNotice.Kind.PARTLY_REFUNDED, CardPaymentNotice.Audience.HOLDER));
+        row.setRefundedAmountMinor(500L);
+        assertNotEquals(a, CardPaymentNotice.noticeId(row, CardPaymentNotice.Kind.PARTLY_REFUNDED, CardPaymentNotice.Audience.STALL));
         assertEquals(32, a.length());
+    }
+
+    @Test
+    void aStaleRecheckAfterAWonDisputeNeitherReopensItNorNotifiesAgain() {
+        listener.onPurchaseReversed(dispute("evt_d1", 1000L));
+        listener.onPurchaseDisputeClosed("evt_d2", "pi_secret_1", "won");
+        int before = sent.size();
+        // #368 re-check, or a delayed dispute.created redelivery, applied after the close.
+        listener.onPurchaseReversed(dispute("recheck:pi_secret_1:dp_1:needs_response", 1000L));
+        listener.onPurchaseReversed(dispute("evt_d1_late", 1000L));
+
+        assertEquals(StripePurchase.DisputeStatus.WON, row.getDisputeStatus());
+        assertFalse(row.isDisputed());
+        assertEquals(before, sent.size());
+    }
+
+    @Test
+    void aStaleRecheckAfterALostDisputeNeitherReopensItNorNotifiesAgain() {
+        listener.onPurchaseReversed(dispute("evt_d1", null));
+        listener.onPurchaseDisputeClosed("evt_d2", "pi_secret_1", "lost");
+        int before = sent.size();
+        listener.onPurchaseReversed(dispute("recheck:pi_secret_1:dp_1:needs_response", null));
+
+        assertEquals(StripePurchase.DisputeStatus.LOST, row.getDisputeStatus());
+        assertEquals(before, sent.size());
+        assertEquals(1, sent.stream().filter(a -> a.notice().kind() == CardPaymentNotice.Kind.DISPUTE_OPENED
+                && a.notice().audience() == CardPaymentNotice.Audience.HOLDER).count());
+    }
+
+    @Test
+    void aRefundAfterAClosedDisputeIsStillRecordedAndTold() {
+        listener.onPurchaseReversed(dispute("evt_d1", 1000L));
+        listener.onPurchaseDisputeClosed("evt_d2", "pi_secret_1", "won");
+        listener.onPurchaseReversed(refund("evt_r1", 300));
+
+        assertEquals(300L, row.getRefundedAmountMinor());
+        assertEquals(CardPaymentNotice.Kind.PARTLY_REFUNDED, sent.get(sent.size() - 1).notice().kind());
+    }
+
+    @Test
+    void theSameFactUnderTwoEventIdsIsClaimedOnceSoOneNoticeIsSent() {
+        // Two deliveries of one fact under different ids, both read before either saved: each plans
+        // the same notices, and the ledger lets only the first claim through.
+        java.util.Set<String> claimed = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        listener.withNoticeLedger(claimed::add);
+        StripePurchase raced = new StripePurchase();
+        raced.setEventId(row.getEventId());
+        raced.setAmountMinor(1000L);
+        raced.setCurrency("GBP");
+        raced.setStallPubkey(STALL);
+        raced.setRecipientPubkey(HOLDER);
+        raced.setVoucherId("v-1");
+        raced.setStatus(StripePurchase.Status.DISCHARGED);
+        raced.setRefundedAmountMinor(300L);
+        CardPaymentNotice.Snapshot stale = CardPaymentNotice.Snapshot.of(new StripePurchase());
+        List<CardPaymentNotifier.Addressed> first = CardPaymentNotifier.plan("evt_r1", raced, stale);
+        List<CardPaymentNotifier.Addressed> second = CardPaymentNotifier.plan("recheck:pi_secret_1:300", raced, stale);
+        assertEquals(first.stream().map(a -> a.notice().noticeId()).toList(),
+                second.stream().map(a -> a.notice().noticeId()).toList());
+
+        CardPaymentNotifier sink = (to, notice) -> sent.add(new CardPaymentNotifier.Addressed(to, notice));
+        CardPaymentNotifier.AfterCommit.run(first, sink, claimed::add);
+        CardPaymentNotifier.AfterCommit.run(second, sink, claimed::add);
+
+        assertEquals(2, sent.size());
     }
 
     @Test

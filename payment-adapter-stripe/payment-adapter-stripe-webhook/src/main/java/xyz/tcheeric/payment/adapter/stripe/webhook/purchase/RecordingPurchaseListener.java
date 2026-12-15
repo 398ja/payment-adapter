@@ -80,6 +80,14 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
     /** Who is told about refunds and disputes (imani-wallet#816). NONE until wired. */
     private CardPaymentNotifier notifier = CardPaymentNotifier.NONE;
 
+    private CardPaymentNotifier.NoticeLedger noticeLedger = CardPaymentNotifier.NoticeLedger.NONE;
+
+    /** imani-wallet#816 review: the sent-notice ledger, so the same fact is told once. */
+    public RecordingPurchaseListener withNoticeLedger(CardPaymentNotifier.NoticeLedger ledger) {
+        this.noticeLedger = ledger == null ? CardPaymentNotifier.NoticeLedger.NONE : ledger;
+        return this;
+    }
+
     public RecordingPurchaseListener withNotifier(CardPaymentNotifier notifier) {
         this.notifier = notifier == null ? CardPaymentNotifier.NONE : notifier;
         return this;
@@ -365,6 +373,14 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         }
         StripePurchase row = found.get();
         CardPaymentNotice.Snapshot before = CardPaymentNotice.Snapshot.of(row);
+        if (reversal.disputed() && (row.getDisputeStatus() == StripePurchase.DisputeStatus.WON
+                || row.getDisputeStatus() == StripePurchase.DisputeStatus.LOST)) {
+            // A closed dispute is final. A late dispute.created or a #368 re-check that still sees the
+            // dispute must not reopen it, move the backing, or tell anyone again (#816 review).
+            log.info("Purchase {} dispute already closed as {}; {} changes nothing",
+                    row.getEventId(), row.getDisputeStatus(), reversal.eventId());
+            return;
+        }
         if (reversal.disputed()) {
             row.setDisputed(true);
             row.setDisputeStatus(StripePurchase.DisputeStatus.OPEN);
@@ -388,7 +404,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         log.info("Purchase {} {}: status {}, refunded {} of {}, disputed {}",
                 row.getEventId(), reversal.disputed() ? "disputed" : "refunded", row.getStatus(),
                 row.getRefundedAmountMinor(), row.getAmountMinor(), row.isDisputed());
-        CardPaymentNotifier.AfterCommit.run(CardPaymentNotifier.plan(reversal.eventId(), row, before), notifier);
+        CardPaymentNotifier.AfterCommit.run(CardPaymentNotifier.plan(reversal.eventId(), row, before), notifier, noticeLedger);
     }
 
     /**
@@ -423,7 +439,7 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         row.setUpdatedAt(Instant.now());
         purchases.save(row);
         log.info("Purchase {} dispute closed as {}: {}", row.getEventId(), stripeStatus, row.getDisputeStatus());
-        CardPaymentNotifier.AfterCommit.run(CardPaymentNotifier.plan(eventId, row, before), notifier);
+        CardPaymentNotifier.AfterCommit.run(CardPaymentNotifier.plan(eventId, row, before), notifier, noticeLedger);
     }
 
     /** Counts dispute statuses {@link DisputeClosure} does not know, tagged with the raw status. */

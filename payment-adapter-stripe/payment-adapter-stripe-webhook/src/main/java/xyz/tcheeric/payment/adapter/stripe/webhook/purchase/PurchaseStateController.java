@@ -273,12 +273,17 @@ public class PurchaseStateController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
-    /** The holder's view: no voucher id, ref, dispute detail or creation date. */
+    /**
+     * The holder's view: no voucher id, ref, dispute detail or creation date. {@code dispute_status}
+     * ({@code OPEN}, {@code WON}, {@code LOST} or null) is additive (imani-wallet#836 review): the wallet
+     * confirms a dispute notice against it, so a forged "won" on a refunded voucher files nothing.
+     */
     public record HolderState(Long paid_minor, String currency, long refunded_amount_minor, boolean disputed,
-                              long backed_minor, String status, Instant reversed_at, boolean at_risk) {
+                              long backed_minor, String status, Instant reversed_at, boolean at_risk,
+                              String dispute_status) {
         static HolderState of(PurchaseState s) {
             return new HolderState(s.paid_minor(), s.currency(), s.refunded_amount_minor(), s.disputed(),
-                    s.backed_minor(), s.status(), s.reversed_at(), s.at_risk());
+                    s.backed_minor(), s.status(), s.reversed_at(), s.at_risk(), s.dispute_status());
         }
     }
 

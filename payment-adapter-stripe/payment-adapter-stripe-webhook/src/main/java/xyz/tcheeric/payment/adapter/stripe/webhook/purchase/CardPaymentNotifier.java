@@ -45,6 +45,27 @@ public interface CardPaymentNotifier {
         return List.copyOf(out);
     }
 
+    /** imani-wallet#816 review: claims a notice once, across concurrent deliveries and instances. */
+    interface NoticeLedger {
+        /** @return true the first time a notice id is claimed, false ever after */
+        boolean claim(String noticeId);
+
+        NoticeLedger NONE = id -> true;
+
+        static NoticeLedger of(xyz.tcheeric.payment.adapter.core.model.repository.CardPaymentNoticeSentRepository repo) {
+            if (repo == null) {
+                return NONE;
+            }
+            return id -> {
+                try {
+                    return repo.insertClaim(id, java.time.Instant.now()) == 1;
+                } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                    return false;
+                }
+            };
+        }
+    }
+
     record Addressed(String recipientPubkey, CardPaymentNotice notice) {
     }
 
@@ -55,11 +76,20 @@ public interface CardPaymentNotifier {
         }
 
         static void run(List<Addressed> planned, CardPaymentNotifier notifier) {
+            run(planned, notifier, NoticeLedger.NONE);
+        }
+
+        static void run(List<Addressed> planned, CardPaymentNotifier notifier, NoticeLedger ledger) {
             if (planned.isEmpty() || notifier == null || notifier == NONE) {
                 return;
             }
             Consumer<Void> fire = ignored -> planned.forEach(a -> {
                 try {
+                    if (!ledger.claim(a.notice().noticeId())) {
+                        log.info("card_payment_notice_duplicate kind={} audience={} notice={}",
+                                a.notice().kind(), a.notice().audience(), a.notice().noticeId());
+                        return;
+                    }
                     notifier.send(a.recipientPubkey(), a.notice());
                 } catch (RuntimeException e) {
                     log.warn("card_payment_notice_failed kind={} audience={} reason={}",

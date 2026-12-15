@@ -90,16 +90,26 @@ public record CardPaymentNotice(Kind kind, Audience audience, String noticeId, S
     /** The notice for one audience, with amounts as the purchase-state routes report them. */
     public static CardPaymentNotice of(Kind kind, Audience audience, String eventId, StripePurchase row) {
         PurchaseStateController.PurchaseState state = PurchaseStateController.PurchaseState.of(row);
-        return new CardPaymentNotice(kind, audience, noticeId(eventId, kind, audience), row.getVoucherId(),
+        return new CardPaymentNotice(kind, audience, noticeId(row, kind, audience), row.getVoucherId(),
                 state.currency(), state.paid_minor() == null ? 0L : state.paid_minor(),
                 state.refunded_amount_minor(), state.backed_minor());
     }
 
     /** 128 bits of SHA-256 over the event, kind and audience: stable per fact, opaque to the wallet. */
-    static String noticeId(String eventId, Kind kind, Audience audience) {
+    /**
+     * The fact's key, not the Stripe event's: the purchase, the kind, the audience and the fact itself
+     * (the refunded total for a refund, the dispute status for a dispute). Two deliveries of the same
+     * fact under different event ids (a redelivery, the #368 re-check, a race) share it, so the
+     * {@link NoticeLedger} sends one. 128 bits of SHA-256, so no id leaves this service.
+     */
+    static String noticeId(StripePurchase row, Kind kind, Audience audience) {
+        String fact = switch (kind) {
+            case REFUNDED, PARTLY_REFUNDED -> "refunded=" + (row.getRefundedAmountMinor() == null ? 0L : row.getRefundedAmountMinor());
+            case DISPUTE_OPENED, DISPUTE_WON, DISPUTE_LOST -> "dispute=" + row.getDisputeStatus();
+        };
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(
-                    ("imani-card-notice|" + eventId + "|" + kind.wire() + "|" + audience.wire())
+                    ("imani-card-notice|" + row.getEventId() + "|" + kind.wire() + "|" + audience.wire() + "|" + fact)
                             .getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest, 0, 16);
         } catch (NoSuchAlgorithmException e) {
@@ -107,7 +117,6 @@ public record CardPaymentNotice(Kind kind, Audience audience, String noticeId, S
         }
     }
 
-    /** The DM's rumor content. Serialised by Jackson so no value can escape its string. */
     public String toJson() {
         ObjectNode n = MAPPER.createObjectNode();
         n.put("type", TYPE);
