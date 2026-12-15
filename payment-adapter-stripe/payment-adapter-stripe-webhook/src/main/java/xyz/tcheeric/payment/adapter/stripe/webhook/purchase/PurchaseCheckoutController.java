@@ -373,7 +373,7 @@ public class PurchaseCheckoutController {
             return "PurchaseRequest[stallPubkey=" + stallPubkey + ", amountMinor=" + amountMinor + ", buyerPubkey=" + buyerPubkey
                     + ", draftId=" + draftId + ", returnLink=" + (returnLink == null ? "absent" : "redacted")
                     + ", refundProof=" + (refundProof == null ? "absent" : "present")
-                    + ", holder=" + (holder == null ? "absent" : "present") + ", sale=" + sale + "]";
+                    + ", holder=" + (holder == null ? "absent" : "present") + ", sale=" + (sale == null ? "absent" : "present") + "]";
         }
 
         /** The wallet's Buy page body, unchanged. */
