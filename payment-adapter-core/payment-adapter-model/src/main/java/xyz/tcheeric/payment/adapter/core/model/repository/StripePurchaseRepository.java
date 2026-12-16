@@ -79,6 +79,18 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
             @Param("codeBefore") long codeBefore,
             org.springframework.data.domain.Pageable page);
 
+    /**
+     * Every reversal on one stall's issued vouchers in {@code [from, to)} by reversal date, newest first
+     * (imani-wallet#817). Unbounded on purpose: the per-stall totals must cover every reversal, not the
+     * latest sales. Only reversed rows match (a refund or a dispute), so the set stays small.
+     */
+    @Query("select p from StripePurchase p where p.stallPubkey = :stall and p.voucherId is not null"
+            + " and p.reversedAt is not null and p.reversedAt >= :from and p.reversedAt < :to"
+            + " and (p.refundedAmountMinor > 0 or p.disputed = true)"
+            + " order by p.reversedAt desc")
+    List<StripePurchase> findReversedByStall(
+            @Param("stall") String stall, @Param("from") Instant from, @Param("to") Instant to);
+
     /** By the gift's Purchase Draft, which is the only id the issuer's gift tracker holds (V21). */
     Optional<StripePurchase> findFirstByDraftId(UUID draftId);
 

@@ -395,6 +395,17 @@ public class GatewayFulfilmentClient {
         return authorization(method, url, null);
     }
 
+    /**
+     * A NIP-98 header signed by this service's key, for another route on another gateway
+     * ({@link NostrCardPaymentNotifier} posts its gift wraps with it, imani-wallet#816).
+     */
+    public String signedAuthorization(String method, String url, byte[] payload) throws Exception {
+        if (identity == null) {
+            throw new IllegalStateException("no signing key configured");
+        }
+        return authorization(method, url, payload);
+    }
+
     /** With a body, NIP-98 adds a {@code payload} tag: the SHA-256 of the exact bytes sent. */
     private String authorization(String method, String url, byte[] payload) throws Exception {
         long now = System.currentTimeMillis() / 1000L;

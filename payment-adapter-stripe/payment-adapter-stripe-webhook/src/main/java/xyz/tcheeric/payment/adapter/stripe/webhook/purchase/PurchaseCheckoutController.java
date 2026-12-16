@@ -232,7 +232,7 @@ public class PurchaseCheckoutController {
                     // webhook. Validated before the card is charged and never
                     // typed into a Stripe form: a mistyped key at the moment
                     // money moves is a coupon minted to nobody.
-                    buyerMetadata(buyer, request.holder()));
+                    buyerMetadata(buyer, request.holder(), request.sale()));
 
             metrics.record(Source.CARD, Status.INITIATED, Reason.NONE, currency, request.amountMinor());
             return ResponseEntity.ok(new PurchaseResponse(session.getSessionUrl(), quoteId));
@@ -310,14 +310,28 @@ public class PurchaseCheckoutController {
      * after the card is charged (staging 2026-12-09: paid, never credited).
      */
     static Map<String, String> buyerMetadata(String buyer, HolderBlock holder) {
+        return buyerMetadata(buyer, holder, null);
+    }
+
+    /**
+     * imani-wallet#834. A till sale's nonce rides as {@code imani_sale}, in the same charset the till's
+     * shop record accepts. Anything else is dropped rather than refused: the sale then has no PI the
+     * till can find, which its record path already treats as "not paid".
+     */
+    static Map<String, String> buyerMetadata(String buyer, HolderBlock holder, String sale) {
         Map<String, String> metadata = new java.util.LinkedHashMap<>();
         metadata.put("buyer_pubkey", buyer);
         HolderBlock checked = HolderBlock.normalised(holder, buyer);
         if (checked != null) {
             checked.putInto(metadata);
         }
+        if (sale != null && SALE_NONCE.matcher(sale).matches()) {
+            metadata.put("imani_sale", sale);
+        }
         return metadata;
     }
+
+    private static final java.util.regex.Pattern SALE_NONCE = java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{1,128}$");
 
     private static Map<String, String> error(String message) {
         return Map.of("error", message == null ? "unavailable" : message);
@@ -330,7 +344,13 @@ public class PurchaseCheckoutController {
      * @param draftId     a gifting Purchase Draft (imani-wallet#410); when present, the only field read
      */
     public record PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink,
-            String refundProof, HolderBlock holder) {
+            String refundProof, HolderBlock holder, String sale) {
+        /** Any buy that is not a till sale (imani-wallet#834). */
+        public PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink,
+                String refundProof, HolderBlock holder) {
+            this(stallPubkey, amountMinor, buyerPubkey, draftId, returnLink, refundProof, holder, null);
+        }
+
         /** A gift pay with a refund proof, or a wallet buy without a holder block. */
         public PurchaseRequest(String stallPubkey, Long amountMinor, String buyerPubkey, String draftId, String returnLink,
                 String refundProof) {
@@ -353,7 +373,7 @@ public class PurchaseCheckoutController {
             return "PurchaseRequest[stallPubkey=" + stallPubkey + ", amountMinor=" + amountMinor + ", buyerPubkey=" + buyerPubkey
                     + ", draftId=" + draftId + ", returnLink=" + (returnLink == null ? "absent" : "redacted")
                     + ", refundProof=" + (refundProof == null ? "absent" : "present")
-                    + ", holder=" + (holder == null ? "absent" : "present") + "]";
+                    + ", holder=" + (holder == null ? "absent" : "present") + ", sale=" + (sale == null ? "absent" : "present") + "]";
         }
 
         /** The wallet's Buy page body, unchanged. */

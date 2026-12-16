@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Refund and dispute notices (imani-wallet#816, #361 finding 2). On a refund (full or partial), a
+  dispute opened, won or lost, the stall and the voucher's holder each get a NIP-17 DM
+  (`imani-card-payment-notice/1`) sealed by `purchase.gateway.private-key` and handed to
+  gateway-customer's event index, where the wallet's DM poll reads. Fiat minor units and the
+  voucher id only, no Stripe ids. Sent once per change of state, so Stripe redeliveries and the
+  #368 re-check send nothing more. Off until `purchase.notify.index-url` (gateway-customer base
+  URL, env `PURCHASE_NOTIFY_INDEX_URL`) is set.
+
 ### Changed
 
 - Code gifts only for shops whose key S Imani does not hold (imani-deploy#639, Eric 2026-12-14).
@@ -15,6 +25,16 @@
 
 ### Fixed
 
+- `GET /api/v1/purchase-state/holder/{ref}` is no longer readable by anyone who saw the voucher
+  token: a read is NIP-98 signed by the purchase's recipient key (`recipient_pubkey`), for that URL
+  and `GET`. Another signer, a purchase with no recipient key, an unknown ref and a malformed ref
+  all read 404. Unsigned reads are still answered, with `Deprecation` and `Sunset` headers, until
+  `purchase.state.holder.legacy-until` (env `PURCHASE_STATE_HOLDER_LEGACY_UNTIL`, default
+  `2027-01-31T00:00:00Z`, empty closes it now), then 401 (#366). An exact replay of a signed read
+  is a 401: answered event ids are kept in a bounded in-memory cache (120 s TTL, 100,000 ids), the
+  same rule as the other NIP-98 routes. **After 2027-01-31 a claim-link voucher loses its card
+  badge:** that purchase has no recipient key, so no signer can read it, and the badge shows
+  "unknown". The gateway still refuses a refunded voucher at redeem.
 - A partial dispute no longer freezes the whole card voucher: `backed_minor` is now
   paid - refunded - disputed (open or lost), stored in the new `disputed_amount_minor` column (V33).
   Rows disputed before V33 still hold the whole purchase. The stall's purchase list carries

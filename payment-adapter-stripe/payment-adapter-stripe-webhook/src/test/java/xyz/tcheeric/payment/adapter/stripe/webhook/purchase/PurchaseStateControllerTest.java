@@ -60,7 +60,11 @@ class PurchaseStateControllerTest {
         return new PurchaseStateController(purchases,
                 new Nip98Verifier(Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC)),
                 List.of(ORIGIN + "/"),
-                new PurchaseStateController.Credentials(readToken, consoleToken, ISSUER, OPERATOR));
+                new PurchaseStateController.Credentials(readToken, consoleToken, ISSUER, OPERATOR))
+                // payment-adapter#366: a fixed clock inside the unsigned-read window, so these
+                // pre-#366 holder tests do not start failing when the window closes.
+                .holderLegacyUntil(PurchaseStateController.DEFAULT_HOLDER_LEGACY_UNTIL,
+                        Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC));
     }
 
     static String nip98(byte[] sk, String url, String method, long createdAt) throws Exception {
@@ -202,6 +206,21 @@ class PurchaseStateControllerTest {
         assertEquals(700L, s.backed_minor());
         String json = MAPPER.findAndRegisterModules().writeValueAsString(s);
         assertFalse(json.contains("8027e345") || json.contains("acct_") || json.contains("example.invalid"), json);
+    }
+
+    @Test
+    void aHolderReadsTheDisputeStatusSoAForgedWonNoticeCanBeRefused() throws Exception {
+        // imani-wallet#836 review: the wallet confirms a dispute notice against dispute_status.
+        xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase won = purchase(1000, null, false);
+        won.setDisputeStatus(xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase.DisputeStatus.WON);
+        when(purchases.findByPaymentIntentId("pi_3Won")).thenReturn(Optional.of(won));
+        xyz.tcheeric.payment.adapter.core.model.entity.stripe.StripePurchase refunded = purchase(1000, 1000L, false);
+        when(purchases.findByPaymentIntentId("pi_3Ref")).thenReturn(Optional.of(refunded));
+
+        assertEquals("WON", ((PurchaseStateController.HolderState) controller.forHolder("pi_3Won", null).getBody()).dispute_status());
+        PurchaseStateController.HolderState r = (PurchaseStateController.HolderState) controller.forHolder("pi_3Ref", null).getBody();
+        assertEquals("REFUNDED", r.status());
+        assertEquals(null, r.dispute_status());
     }
 
     @Test
