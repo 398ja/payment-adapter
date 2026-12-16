@@ -39,7 +39,7 @@ class ShopRecordTest {
 
     private static StripePurchaseRepository repoWith(StripePurchase p) {
         StripePurchaseRepository repo = mock(StripePurchaseRepository.class);
-        when(repo.findByEventId("evt_834")).thenReturn(Optional.ofNullable(p));
+        when(repo.lockByEventId("evt_834")).thenReturn(Optional.ofNullable(p));
         return repo;
     }
 
@@ -71,7 +71,26 @@ class ShopRecordTest {
         String a = on.saleFor(null);
         assertTrue(a.matches("^[A-Za-z0-9_-]{1,128}$"), a);
         assertTrue(!a.equals(on.saleFor(null)), "fresh per checkout");
-        assertEquals("till-sale", on.saleFor("till-sale"));
+        // Never the caller's: a public nonce reused by a buyer would freeze a real sale (review H1).
+        String reused = on.saleFor("real-sale-nonce");
+        assertTrue(!reused.equals("real-sale-nonce"));
+        assertTrue(reused.matches("^[A-Za-z0-9_-]{1,128}$"));
+    }
+
+    @Test
+    void refund_reads_the_row_under_a_write_lock() throws Exception {
+        StripePurchase p = row(StripePurchase.Status.OWED, null);
+        StripePurchaseRepository repo = repoWith(p);
+        new ShopRecordRefunds(repo, (a, b, c) -> 1L).refund("evt_834");
+        verify(repo).lockByEventId("evt_834");
+        verify(repo, never()).findByEventId(any());
+    }
+
+    @Test
+    void lock_query_is_pessimistic_write() throws Exception {
+        var m = StripePurchaseRepository.class.getMethod("lockByEventId", String.class);
+        assertEquals(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE,
+                m.getAnnotation(org.springframework.data.jpa.repository.Lock.class).value());
     }
 
     @Test

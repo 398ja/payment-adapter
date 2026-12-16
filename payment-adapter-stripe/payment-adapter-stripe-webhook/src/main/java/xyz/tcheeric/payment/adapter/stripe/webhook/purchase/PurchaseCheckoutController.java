@@ -81,9 +81,14 @@ public class PurchaseCheckoutController {
 
     private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
 
-    /** The till's nonce, or under shop records a fresh one for any other buy. Null otherwise. */
+    /**
+     * The sale nonce for one checkout. Under shop records it is ALWAYS chosen here, never taken from
+     * the caller (elephant review of #377): this endpoint is public and nonces are public (every
+     * {@code shop} warrant carries one), so a caller-chosen nonce let anyone pay under a real sale's
+     * nonce and freeze its coupons. Off, the caller's value passes through as before (#376).
+     */
     String saleFor(String requested) {
-        if (requested != null || !shopRecordEnabled) {
+        if (!shopRecordEnabled) {
             return requested;
         }
         byte[] bytes = new byte[18];

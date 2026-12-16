@@ -41,7 +41,8 @@ public class ShopRecordRefunds {
 
     @Transactional
     public Result refund(String eventId) {
-        Optional<StripePurchase> found = purchases.findByEventId(eventId);
+        // Locked: the status read below and the save after Stripe are one atomic transition.
+        Optional<StripePurchase> found = purchases.lockByEventId(eventId);
         if (found.isEmpty()) {
             return Result.UNKNOWN_PURCHASE;
         }

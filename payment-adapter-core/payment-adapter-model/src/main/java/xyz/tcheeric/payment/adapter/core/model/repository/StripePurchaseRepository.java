@@ -29,6 +29,14 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
     Optional<StripePurchase> findByEventId(String eventId);
 
     /**
+     * imani-wallet#834: the row, locked for the rest of the transaction, so a refund and a claim to
+     * ISSUING cannot interleave (the claim's UPDATE waits on this lock and then sees REFUNDED).
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from StripePurchase p where p.eventId = :eventId")
+    Optional<StripePurchase> lockByEventId(@Param("eventId") String eventId);
+
+    /**
      * By Checkout Session, which is the PAYMENT rather than the event (card atomicity audit, S1c).
      *
      * <p>One paid session can arrive as two different events: {@code checkout.session.completed}
