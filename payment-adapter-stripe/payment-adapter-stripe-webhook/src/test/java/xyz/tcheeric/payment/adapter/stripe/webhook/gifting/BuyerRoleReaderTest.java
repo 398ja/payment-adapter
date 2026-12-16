@@ -175,7 +175,16 @@ class BuyerRoleReaderTest {
         String s = "5".repeat(64);
         var ok = BuyerRoleReader.onlineShopFrom(list(record(
                 "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + s + "\",\"platform\":\"woocommerce\"}}", 1, "imani:merchant", sk)), pk);
-        assertEquals(java.util.Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", s)), ok);
+        assertEquals(java.util.Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", s, "woocommerce")), ok);
+        org.junit.jupiter.api.Assertions.assertTrue(ok.get().takesCodeGifts());
+        // #639: the platform is read as signed; Shopify and a missing or odd platform take no code gift.
+        for (String p : new String[] {"\"Shopify\"", "\"bigcommerce\"", "7"}) {
+            var shop = BuyerRoleReader.onlineShopFrom(list(record(
+                    "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + s + "\",\"platform\":" + p + "}}", 1, "imani:merchant", sk)), pk);
+            org.junit.jupiter.api.Assertions.assertFalse(shop.orElseThrow().takesCodeGifts(), p);
+        }
+        org.junit.jupiter.api.Assertions.assertFalse(BuyerRoleReader.onlineShopFrom(list(record(
+                "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + s + "\"}}", 1, "imani:merchant", sk)), pk).orElseThrow().takesCodeGifts());
         for (String bad : new String[] {"{}", "{\"online_shop\":null}", "{\"online_shop\":{\"url\":\"http://olive.example\",\"redeem_key\":\"" + s + "\"}}",
                 "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"XYZ\"}}",
                 "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + pk + "\"}}", "not json"}) {

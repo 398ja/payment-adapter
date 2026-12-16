@@ -69,6 +69,13 @@ public class GiftingConfiguration {
     @Value("${GIFTING_RETURN_LINK_FORWARD:${purchase.gifting.return-link-forward:off}}")
     private String returnLinkForward;
 
+    /** imani-deploy#639: imani-checkout-shopify's base URL and lookup bearer. Unset: every code gift is refused. */
+    @Value("${purchase.gifting.shopify-keys-url:}")
+    private String shopifyKeysUrl;
+
+    @Value("${purchase.gifting.shopify-keys-token:}")
+    private String shopifyKeysToken;
+
     @Value("${purchase.gifting.public-origin:https://gifting.imani.casa}")
     private String publicOrigin;
 
@@ -92,7 +99,8 @@ public class GiftingConfiguration {
                 .withReturnLinkForward(GiftingService.ReturnLinkForward.parse(returnLinkForward))
                 .withStallNames(new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::displayNameOf)
                 .withStallValidity(new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::validityDaysOf)
-                .withCodeGifts(codeGifts, new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::onlineShopOf);
+                .withCodeGifts(codeGifts, new BuyerRoleReader(gatewayBaseUrl, java.time.Duration.ofSeconds(5))::onlineShopOf)
+                .withShopifyKeys(new ShopifyKeyLookup(shopifyKeysUrl, shopifyKeysToken, java.time.Duration.ofSeconds(5)));
     }
 
     private ReturnLinkMailer returnLinkMailer() {

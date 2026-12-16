@@ -234,6 +234,37 @@ public class GiftingService {
         return this;
     }
 
+    /**
+     * imani-deploy#639: whether imani-checkout-shopify (Imani's Shopify app) holds S. {@code Optional.of(false)}
+     * is the only answer that allows a code gift; held, unknown or unreachable refuses it. Unset: every
+     * code gift is refused.
+     */
+    private java.util.function.Function<String, Optional<Boolean>> shopifyKeys = s -> Optional.empty();
+
+    public GiftingService withShopifyKeys(java.util.function.Function<String, Optional<Boolean>> held) {
+        this.shopifyKeys = held;
+        return this;
+    }
+
+    /**
+     * imani-deploy#639 (Eric 2026-12-14): a code gift only for a shop whose key S Imani does not hold.
+     * The stall-signed platform is self-declared, so it can only narrow, never allow on its own: it
+     * must name a self-hosted plugin, the shop must not live on {@code *.myshopify.com}, and Imani's
+     * Shopify app must answer that it does not hold S. Any doubt refuses (fail closed).
+     */
+    boolean codeGiftable(BuyerRoleReader.OnlineShop shop) {
+        if (!shop.takesCodeGifts() || BuyerRoleReader.OnlineShop.onShopifyHost(shop.url())) {
+            return false;
+        }
+        Optional<Boolean> held;
+        try {
+            held = shopifyKeys.apply(shop.redeemKey());
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return held != null && held.isPresent() && !held.get();
+    }
+
     // ─── create ─────────────────────────────────────────────────────────────
 
     /** @param buyerPubkey the NIP-98 signer, or null for a guest */
@@ -329,7 +360,9 @@ public class GiftingService {
                 return Answer.error(HttpStatus.BAD_REQUEST, "a code gift is sent by email");
             }
             Optional<BuyerRoleReader.OnlineShop> shop = onlineShops.apply(stall);
-            if (shop.isEmpty()) {
+            // #639: a code gift only to a self-hosted shop plugin (the shop holds S). Shopify keeps S
+            // on Imani's servers and an unknown platform is not trusted: both refused, fail closed.
+            if (shop.isEmpty() || !codeGiftable(shop.get())) {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_UNAVAILABLE);
             }
             d.setGiftKind(PurchaseDraft.CODE);
@@ -502,7 +535,7 @@ public class GiftingService {
         // The shop must still be there, with the same S, when the buyer pays (spec §1).
         if (PurchaseDraft.CODE.equals(d.getGiftKind())) {
             Optional<BuyerRoleReader.OnlineShop> shop = codeGifts ? onlineShops.apply(d.getStallPubkey()) : Optional.empty();
-            if (shop.isEmpty() || !shop.get().redeemKey().equals(d.getShopKey())) {
+            if (shop.isEmpty() || !codeGiftable(shop.get()) || !shop.get().redeemKey().equals(d.getShopKey())) {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_CHANGED);
             }
         }

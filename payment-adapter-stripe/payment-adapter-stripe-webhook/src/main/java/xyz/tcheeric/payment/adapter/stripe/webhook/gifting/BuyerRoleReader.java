@@ -224,8 +224,36 @@ public class BuyerRoleReader {
         return events == null ? java.util.Optional.empty() : onlineShopFrom(events, key);
     }
 
-    /** A stall's online shop: where its codes are spent, and the shop's redeem key S. */
-    public record OnlineShop(String url, String redeemKey) {
+    /**
+     * The shop plugins that hold S on the merchant's own server (imani-checkout-woo, -magento,
+     * -prestashop). imani-checkout-shopify holds S on Imani's infrastructure, so a code gift to a
+     * Shopify shop would make Imani custodial of the gift (imani-deploy#639, Eric 2026-12-14).
+     * The same list is imani-wallet's {@code CODE_GIFT_PLATFORMS} (src/lib/onlineShop.ts): keep both in step.
+     * Self-declared by the stall, so it only narrows: {@link GiftingService#codeGiftable} also asks
+     * Imani's Shopify app whether it holds S.
+     */
+    public static final java.util.Set<String> SELF_HOSTED_PLATFORMS = java.util.Set.of("woocommerce", "wordpress", "magento", "prestashop");
+
+    /**
+     * A stall's online shop: where its codes are spent, the shop's redeem key S and the platform the
+     * signed record names (lowercase, empty when absent or not a string).
+     */
+    public record OnlineShop(String url, String redeemKey, String platform) {
+        /** Fail closed: only a self-hosted plugin platform may receive a code gift. Shopify and unknown are refused. */
+        public boolean takesCodeGifts() {
+            return platform != null && SELF_HOSTED_PLATFORMS.contains(platform);
+        }
+
+        /** True for a shop on Shopify's own domain, whatever platform the record claims. */
+        public static boolean onShopifyHost(String url) {
+            try {
+                String h = URI.create(url).getHost();
+                h = h == null ? "" : h.toLowerCase(java.util.Locale.ROOT);
+                return h.equals("myshopify.com") || h.endsWith(".myshopify.com");
+            } catch (RuntimeException e) {
+                return true;
+            }
+        }
     }
 
     /** Pure: the online shop in the newest signed merchant record, or empty. */
@@ -248,7 +276,9 @@ public class BuyerRoleReader {
             if (!"https".equals(u.getScheme()) || u.getHost() == null || u.getUserInfo() != null) {
                 return java.util.Optional.empty();
             }
-            return java.util.Optional.of(new OnlineShop(url, s));
+            JsonNode platform = shop.path("platform");
+            String p = platform.isTextual() ? platform.asText().trim().toLowerCase(java.util.Locale.ROOT) : "";
+            return java.util.Optional.of(new OnlineShop(url, s, p));
         } catch (Exception e) {
             return java.util.Optional.empty();
         }
