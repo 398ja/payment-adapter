@@ -226,9 +226,11 @@ public class PurchaseConfiguration {
             // The same value the checkout service stamps sessions with (StripeGatewayProperties).
             @org.springframework.beans.factory.annotation.Value("${stripe.environment:}") String environment,
             // imani-wallet#816: gateway-customer, whose event index the wallets' DM poll reads. Empty: off.
-            @org.springframework.beans.factory.annotation.Value("${purchase.notify.index-url:}") String noticeIndexUrl) {
+            @org.springframework.beans.factory.annotation.Value("${purchase.notify.index-url:}") String noticeIndexUrl,
+            @org.springframework.beans.factory.annotation.Value("${purchase.shop-record.enabled:false}") boolean shopRecords) {
         return new RecordingPurchaseListener(purchases, accounts, fulfilment).withDrafts(drafts.getIfAvailable())
                 .withEnvironment(environment)
+                .withShopRecords(shopRecords)
                 .withNotifier(NostrCardPaymentNotifier.configured(noticeIndexUrl, gatewayPrivateKey, fulfilment,
                         Duration.ofSeconds(gatewayTimeoutSeconds)))
                 .withNoticeLedger(CardPaymentNotifier.NoticeLedger.of(noticesSent.getIfAvailable()));

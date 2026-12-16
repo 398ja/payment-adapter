@@ -71,6 +71,14 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
     List<StripePurchase> findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(String stallPubkey);
 
     /**
+     * imani-wallet#834: the same list, one page at a time, so a stall's backfill can read EVERY
+     * minted card purchase rather than the newest 200 (an older legitimate coupon left out would be
+     * refused at the till in enforce). The caller passes a stable sort (created_at, then id).
+     */
+    org.springframework.data.domain.Slice<StripePurchase> findByStallPubkeyAndVoucherIdIsNotNull(
+            String stallPubkey, org.springframework.data.domain.Pageable page);
+
+    /**
      * imani-wallet#570 backstop: gift purchases still holding personal fields long after the gift
      * could matter. A voucher gift is judged by its purchase time ({@code voucherBefore} already
      * allows for the claim window), a code gift by its own expiry ({@code codeBefore}, epoch

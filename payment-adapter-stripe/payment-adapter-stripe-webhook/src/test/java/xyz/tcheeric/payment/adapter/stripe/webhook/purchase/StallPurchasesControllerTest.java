@@ -101,6 +101,36 @@ class StallPurchasesControllerTest {
         verify(purchases, never()).findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(any());
     }
 
+    // imani-wallet#834: the paged read signs its page, says when there is more, and is stall-scoped.
+    @Test
+    @SuppressWarnings("unchecked")
+    void thePagedReadCoversMoreThan200AndSignsThePage() throws Exception {
+        List<StripePurchase> full = java.util.Collections.nCopies(200, sale());
+        when(purchases.findByStallPubkeyAndVoucherIdIsNotNull(org.mockito.ArgumentMatchers.eq(stall),
+                org.mockito.ArgumentMatchers.argThat(pg -> pg != null && pg.getPageNumber() == 0)))
+                .thenReturn(new org.springframework.data.domain.SliceImpl<>(full,
+                        org.springframework.data.domain.PageRequest.of(0, 200), true));
+        when(purchases.findByStallPubkeyAndVoucherIdIsNotNull(org.mockito.ArgumentMatchers.eq(stall),
+                org.mockito.ArgumentMatchers.argThat(pg -> pg != null && pg.getPageNumber() == 1)))
+                .thenReturn(new org.springframework.data.domain.SliceImpl<>(List.of(sale()),
+                        org.springframework.data.domain.PageRequest.of(1, 200), false));
+        HttpServletRequest http = mock(HttpServletRequest.class);
+
+        ResponseEntity<?> first = controller.byStall(stall, 0, nip98(STALL_SK, url() + "&page=0", "GET", NOW), http);
+        assertEquals(200, first.getStatusCode().value());
+        assertEquals(200, ((List<?>) first.getBody()).size());
+        assertEquals("1", first.getHeaders().getFirst(StallPurchasesController.NEXT_PAGE_HEADER));
+
+        ResponseEntity<?> second = controller.byStall(stall, 1, nip98(STALL_SK, url() + "&page=1", "GET", NOW), http);
+        assertEquals(1, ((List<?>) second.getBody()).size());
+        assertEquals(null, second.getHeaders().getFirst(StallPurchasesController.NEXT_PAGE_HEADER));
+
+        // A signature for page 0 does not open page 1, and a negative page is refused.
+        assertEquals(401, controller.byStall(stall, 1, nip98(STALL_SK, url() + "&page=0", "GET", NOW), http).getStatusCode().value());
+        assertEquals(400, controller.byStall(stall, -1, null, http).getStatusCode().value());
+        assertEquals(403, controller.byStall(stall, 0, nip98(OTHER_SK, url() + "&page=0", "GET", NOW), http).getStatusCode().value());
+    }
+
     @Test
     void aMalformedStallIs400() {
         assertEquals(400, controller.byStall("not-hex", null, null).getStatusCode().value());

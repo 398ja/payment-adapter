@@ -74,6 +74,27 @@ public class StallPurchasesController {
     public ResponseEntity<?> byStall(@RequestParam(name = "stall", required = false) String stallParam,
             @RequestHeader(value = "Authorization", required = false) String authorization,
             HttpServletRequest http) {
+        return byStall(stallParam, null, authorization, http);
+    }
+
+    /** Page size of the paged read (imani-wallet#834), the same bound as the unpaged one. */
+    public static final int PAGE_SIZE = 200;
+    /** Set on a full page: the next page to ask for. Absent on the last page. */
+    public static final String NEXT_PAGE_HEADER = "X-Imani-Next-Page";
+
+    /**
+     * {@code ?stall=<pubkey>&page=<n>} (imani-wallet#834): page {@code n} (0-based) of every minted
+     * card purchase, newest first, sorted by (created_at, id) so pages never overlap or skip. Without
+     * {@code page}, the newest 200 as before. The NIP-98 event must sign the URL with the page in it.
+     */
+    @GetMapping(value = PATH, params = "page")
+    public ResponseEntity<?> byStall(@RequestParam(name = "stall", required = false) String stallParam,
+            @RequestParam(name = "page") Integer page,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            HttpServletRequest http) {
+        if (page != null && (page < 0 || page > 100_000)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "page must be 0 to 100000"));
+        }
         String stall = stallParam == null ? "" : stallParam.toLowerCase(Locale.ROOT);
         if (!HEX64.matcher(stall).matches()) {
             return ResponseEntity.badRequest().body(Map.of("error", "stall must be 64 hex characters"));
@@ -85,7 +106,8 @@ public class StallPurchasesController {
                 return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                         .body(Map.of("error", "stall purchases are not configured"));
             }
-            Optional<String> signer = signerFor(authorization, PATH + "?stall=" + stallParam);
+            Optional<String> signer = signerFor(authorization,
+                    PATH + "?stall=" + stallParam + (page == null ? "" : "&page=" + page));
             if (signer.isEmpty()) {
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                         .body(Map.of("error", "NIP-98 authorization required"));
@@ -94,8 +116,19 @@ public class StallPurchasesController {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "signed by another key"));
             }
         }
-        return ResponseEntity.ok(purchases.findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(stall)
-                .stream().map(StallPurchase::of).toList());
+        if (page == null) {
+            return ResponseEntity.ok(purchases.findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(stall)
+                    .stream().map(StallPurchase::of).toList());
+        }
+        org.springframework.data.domain.Slice<StripePurchase> slice = purchases.findByStallPubkeyAndVoucherIdIsNotNull(stall,
+                org.springframework.data.domain.PageRequest.of(page, PAGE_SIZE, org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Order.desc("createdAt"),
+                        org.springframework.data.domain.Sort.Order.desc("id"))));
+        ResponseEntity.BodyBuilder ok = ResponseEntity.ok();
+        if (slice.hasNext()) {
+            ok.header(NEXT_PAGE_HEADER, String.valueOf(page + 1));
+        }
+        return ok.body(slice.getContent().stream().map(StallPurchase::of).toList());
     }
 
     private Optional<String> signerFor(String authorization, String pathAndQuery) {

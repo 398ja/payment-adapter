@@ -52,6 +52,15 @@ class ShopRecordTest {
     }
 
     @Test
+    void flag_off_stores_no_sale_so_a_reused_nonce_cannot_wedge_the_webhook() {
+        Map<String, String> md = Map.of("imani_sale", "same-nonce");
+        RecordingPurchaseListener off = new RecordingPurchaseListener(null, null);
+        assertNull(off.saleToStore(md));
+        assertNull(off.saleToStore(md));
+        assertEquals("same-nonce", new RecordingPurchaseListener(null, null).withShopRecords(true).saleToStore(md));
+    }
+
+    @Test
     void owed_purchase_carries_the_sale_and_no_raw_session() {
         StripePurchase p = row(StripePurchase.Status.OWED, null);
         p.setImaniSale("sale-834_a");
