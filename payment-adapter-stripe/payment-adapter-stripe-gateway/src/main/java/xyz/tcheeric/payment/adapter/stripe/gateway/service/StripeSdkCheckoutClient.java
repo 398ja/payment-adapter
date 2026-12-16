@@ -17,6 +17,9 @@ import xyz.tcheeric.payment.adapter.stripe.gateway.model.StripePlanCheckoutReque
 @RequiredArgsConstructor
 public class StripeSdkCheckoutClient implements StripeCheckoutClient {
 
+    /** The sale nonce a till signs into its shop record (imani-wallet#834). */
+    static final String IMANI_SALE = "imani_sale";
+
     private final StripeGatewayProperties properties;
 
     /**
@@ -82,15 +85,28 @@ public class StripeSdkCheckoutClient implements StripeCheckoutClient {
         // session that names no connected account, so asking for one
         // without the other is a caller bug rather than a Stripe error to
         // surface from deep inside the SDK.
+        SessionCreateParams.PaymentIntentData.Builder paymentIntent = null;
         if (checkoutRequest.getApplicationFeeMinor() != null) {
             if (!checkoutRequest.isDirectCharge()) {
                 throw new StripeValidationException(
                         "Stripe applicationFeeMinor requires a connectedAccountId");
             }
-            params.setPaymentIntentData(
-                    SessionCreateParams.PaymentIntentData.builder()
-                            .setApplicationFeeAmount(checkoutRequest.getApplicationFeeMinor())
-                            .build());
+            paymentIntent = SessionCreateParams.PaymentIntentData.builder()
+                    .setApplicationFeeAmount(checkoutRequest.getApplicationFeeMinor());
+        }
+
+        // imani-wallet#834. Session metadata does not reach the PaymentIntent, and a till's
+        // restricted key can read PIs but not Checkout Sessions, so the sale nonce is copied
+        // onto the PI. Only that one key: the PI is visible to the stall's own account.
+        String sale = checkoutRequest.getMetadata() == null ? null : checkoutRequest.getMetadata().get(IMANI_SALE);
+        if (properties.isPiSaleMetadata() && sale != null && !sale.isBlank()) {
+            if (paymentIntent == null) {
+                paymentIntent = SessionCreateParams.PaymentIntentData.builder();
+            }
+            paymentIntent.putMetadata(IMANI_SALE, sale);
+        }
+        if (paymentIntent != null) {
+            params.setPaymentIntentData(paymentIntent.build());
         }
         requestThreeDSecure(params);
 

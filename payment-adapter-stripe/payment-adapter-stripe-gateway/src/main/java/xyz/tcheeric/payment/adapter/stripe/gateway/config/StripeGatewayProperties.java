@@ -160,6 +160,13 @@ public class StripeGatewayProperties {
         AUTOMATIC
     }
 
+    /**
+     * imani-wallet#834 ({@code stripe.pi-sale-metadata}). When on, a caller's {@code imani_sale}
+     * metadata is also put on the PaymentIntent, so a till holding only a restricted PI-read key
+     * can find the sale's payment. Off by default: until it is enabled the PI carries what it did.
+     */
+    private boolean piSaleMetadata = false;
+
     @Min(1)
     private int webhookToleranceSeconds = 300;
 
