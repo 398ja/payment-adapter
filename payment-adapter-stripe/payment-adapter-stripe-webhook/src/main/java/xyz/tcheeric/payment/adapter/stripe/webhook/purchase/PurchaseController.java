@@ -354,7 +354,12 @@ public class PurchaseController {
              * Custody Phase 3 item 13: the buyer's wallet as holder, or null. Read by purchase-issuer as
              * {@code holder: {quote_pubkey, lock_key}} and forwarded to customer-wallet.
              */
-            HolderBlock holder) {
+            HolderBlock holder,
+            /**
+             * imani-wallet#834: the sale nonce the stall signs its issuance record over, or null.
+             * purchase-issuer reads it only with its own {@code PURCHASE_SHOP_RECORD=on}.
+             */
+            String sale) {
 
         static OwedPurchase of(StripePurchase purchase) {
             return new OwedPurchase(
@@ -374,7 +379,8 @@ public class PurchaseController {
                     purchase.getPaymentIntentId(),
                     purchase.getDraftId() == null ? null : purchase.getDraftId().toString(),
                     GiftDelivery.of(purchase),
-                    holderOf(purchase));
+                    holderOf(purchase),
+                    purchase.getImaniSale());
         }
 
         private static HolderBlock holderOf(StripePurchase purchase) {

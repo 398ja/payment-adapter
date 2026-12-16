@@ -292,6 +292,9 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
             row.setHolderQuotePubkey(holder.quotePubkey());
             row.setHolderLockKey(holder.lockKey());
         }
+        // imani-wallet#834: the sale nonce the checkout put on the session, in the charset the stall's
+        // record accepts. Anything else is dropped: the shop-record path then refuses to mint.
+        row.setImaniSale(saleOf(purchase.metadata()));
         row.setAmountMinor(purchase.amountMinor());
         row.setCurrency(purchase.currency());
         row.setLivemode(purchase.livemode());
@@ -606,5 +609,13 @@ public class RecordingPurchaseListener implements StripePurchaseListener {
         }
         String trimmed = raw.trim().toLowerCase();
         return trimmed.matches("^[0-9a-f]{64}$") ? trimmed : null;
+    }
+
+    private static final java.util.regex.Pattern SALE_NONCE = java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{1,128}$");
+
+    /** imani-wallet#834: {@code imani_sale} from session metadata, or null when absent or malformed. */
+    static String saleOf(java.util.Map<String, String> metadata) {
+        String sale = metadata == null ? null : metadata.get("imani_sale");
+        return sale != null && SALE_NONCE.matcher(sale).matches() ? sale : null;
     }
 }
