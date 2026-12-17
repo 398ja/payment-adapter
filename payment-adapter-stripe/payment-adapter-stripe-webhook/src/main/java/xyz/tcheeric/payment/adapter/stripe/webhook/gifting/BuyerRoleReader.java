@@ -235,10 +235,29 @@ public class BuyerRoleReader {
     public static final java.util.Set<String> SELF_HOSTED_PLATFORMS = java.util.Set.of("woocommerce", "wordpress", "magento", "prestashop");
 
     /**
-     * A stall's online shop: where its codes are spent, the shop's redeem key S and the platform the
-     * signed record names (lowercase, empty when absent or not a string).
+     * A stall's online shop: where its codes are spent, the shop's redeem key S, the platform the
+     * signed record names (lowercase, empty when absent or not a string) and the shop's checkout
+     * currency (payment-adapter#378: ISO 4217 uppercase, from the plugin's enrolment report, e.g.
+     * WooCommerce's {@code woocommerce_currency}; empty when the record does not say).
      */
-    public record OnlineShop(String url, String redeemKey, String platform) {
+    public record OnlineShop(String url, String redeemKey, String platform, String currency) {
+        public OnlineShop {
+            currency = currency == null ? "" : currency;
+        }
+
+        /** A record from before #378: the shop's currency is unknown, so it takes no code gift. */
+        public OnlineShop(String url, String redeemKey, String platform) {
+            this(url, redeemKey, platform, "");
+        }
+
+        /**
+         * #378: the plugin never redeems a code in a foreign currency, so a code gift is sold only when
+         * the shop checks out in the stall's card currency. Unknown on either side refuses (fail closed).
+         */
+        public boolean checksOutIn(String cardCurrency) {
+            return !currency.isEmpty() && cardCurrency != null && currency.equalsIgnoreCase(cardCurrency.trim());
+        }
+
         /** Fail closed: only a self-hosted plugin platform may receive a code gift. Shopify and unknown are refused. */
         public boolean takesCodeGifts() {
             return platform != null && SELF_HOSTED_PLATFORMS.contains(platform);
@@ -278,7 +297,13 @@ public class BuyerRoleReader {
             }
             JsonNode platform = shop.path("platform");
             String p = platform.isTextual() ? platform.asText().trim().toLowerCase(java.util.Locale.ROOT) : "";
-            return java.util.Optional.of(new OnlineShop(url, s, p));
+            // #378: ISO 4217 alpha-3 or nothing. Anything else reads as unknown, which refuses a code gift.
+            JsonNode cur = shop.path("currency");
+            String c = cur.isTextual() ? cur.asText().trim().toUpperCase(java.util.Locale.ROOT) : "";
+            if (!c.matches("^[A-Z]{3}$")) {
+                c = "";
+            }
+            return java.util.Optional.of(new OnlineShop(url, s, p, c));
         } catch (Exception e) {
             return java.util.Optional.empty();
         }
