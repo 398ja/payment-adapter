@@ -103,6 +103,18 @@ class FlywayMigrationIT extends BasePostgresIT {
         assertThat(defaultValue).contains("CREATED");
     }
 
+    // imani-wallet#834: the sale nonce column (V35) and its per-stall uniqueness (V36, review H1).
+    @Test
+    void purchaseImaniSale_isUniquePerStall() {
+        assertThat(getColumnNames("stripe_purchase")).contains("imani_sale");
+        assertThat(indexExists("ux_stripe_purchase_account_imani_sale")).isTrue();
+        Integer unique = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'ux_stripe_purchase_account_imani_sale'"
+                        + " AND indexdef LIKE 'CREATE UNIQUE INDEX%'",
+                Integer.class);
+        assertThat(unique).isEqualTo(1);
+    }
+
     // Verifies the plan table and the link from a purchase row to its plan (V25).
     @Test
     void recurringPlanTableAndPurchaseLink_exist() {

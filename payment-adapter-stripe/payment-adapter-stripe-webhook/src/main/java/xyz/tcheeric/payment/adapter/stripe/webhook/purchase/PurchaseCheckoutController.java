@@ -60,6 +60,43 @@ public class PurchaseCheckoutController {
     private final StallReadinessClient readiness;
 
     /**
+     * imani-wallet#834 ({@code purchase.shop-record.enabled}, default false). On, every card checkout
+     * carries a sale nonce, the till's own or a fresh random one, so the stall can sign its issuance
+     * record and its till can find the payment. Needs {@code stripe.pi-sale-metadata=true}: without
+     * it the nonce never reaches the PaymentIntent, and the boot refuses rather than mint coupons no
+     * till can check.
+     */
+    private boolean shopRecordEnabled;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setShopRecord(
+            @org.springframework.beans.factory.annotation.Value("${purchase.shop-record.enabled:false}") boolean enabled,
+            @org.springframework.beans.factory.annotation.Value("${stripe.pi-sale-metadata:false}") boolean piSaleMetadata) {
+        if (enabled && !piSaleMetadata) {
+            throw new IllegalStateException(
+                    "purchase.shop-record.enabled=true needs stripe.pi-sale-metadata=true (imani-wallet#834)");
+        }
+        this.shopRecordEnabled = enabled;
+    }
+
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
+    /**
+     * The sale nonce for one checkout. Under shop records it is ALWAYS chosen here, never taken from
+     * the caller (elephant review of #377): this endpoint is public and nonces are public (every
+     * {@code shop} warrant carries one), so a caller-chosen nonce let anyone pay under a real sale's
+     * nonce and freeze its coupons. Off, the caller's value passes through as before (#376).
+     */
+    String saleFor(String requested) {
+        if (!shopRecordEnabled) {
+            return requested;
+        }
+        byte[] bytes = new byte[18];
+        RANDOM.nextBytes(bytes);
+        return "s" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
      * The most a single card purchase may be.
      *
      * <p>A bound here rather than only in {@code StripeCheckoutService}, whose
@@ -232,7 +269,7 @@ public class PurchaseCheckoutController {
                     // webhook. Validated before the card is charged and never
                     // typed into a Stripe form: a mistyped key at the moment
                     // money moves is a coupon minted to nobody.
-                    buyerMetadata(buyer, request.holder(), request.sale()));
+                    buyerMetadata(buyer, request.holder(), saleFor(request.sale())));
 
             metrics.record(Source.CARD, Status.INITIATED, Reason.NONE, currency, request.amountMinor());
             return ResponseEntity.ok(new PurchaseResponse(session.getSessionUrl(), quoteId));

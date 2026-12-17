@@ -66,4 +66,39 @@ class StripePurchaseStallStateQueryTest {
 
         assertThat(rows).extracting(StripePurchase::getEventId).containsExactly("m2");
     }
+
+    // imani-wallet#834: more than 200 minted purchases are all reachable, page by page, none twice.
+    @Test
+    void pagedSalesListCoversEveryMintedPurchase() {
+        String a = "d".repeat(64);
+        Instant t0 = Instant.parse("2026-01-01T00:00:00Z");
+        for (int i = 0; i < 450; i++) {
+            // Pairs share a created_at, so the id tie-break must keep pages disjoint.
+            persist("p" + i, a, t0.plusSeconds(i / 2), null);
+        }
+        for (StripePurchase p : purchases.findAll()) {
+            if (a.equals(p.getStallPubkey())) {
+                p.setVoucherId("v-" + p.getEventId());
+                purchases.save(p);
+            }
+        }
+        entityManager.flush();
+        var sort = org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Order.desc("createdAt"),
+                org.springframework.data.domain.Sort.Order.desc("id"));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        int pages = 0;
+        org.springframework.data.domain.Slice<StripePurchase> slice;
+        do {
+            slice = purchases.findByStallPubkeyAndVoucherIdIsNotNull(a,
+                    org.springframework.data.domain.PageRequest.of(pages, 200, sort));
+            for (StripePurchase p : slice.getContent()) {
+                assertThat(seen.add(p.getEventId())).as("no purchase on two pages").isTrue();
+            }
+            pages++;
+        } while (slice.hasNext());
+        assertThat(seen).hasSize(450);
+        assertThat(pages).isEqualTo(3);
+        assertThat(purchases.findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(a)).hasSize(200);
+    }
 }

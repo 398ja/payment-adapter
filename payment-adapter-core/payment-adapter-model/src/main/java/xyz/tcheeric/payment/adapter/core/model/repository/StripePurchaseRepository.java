@@ -29,6 +29,14 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
     Optional<StripePurchase> findByEventId(String eventId);
 
     /**
+     * imani-wallet#834: the row, locked for the rest of the transaction, so a refund and a claim to
+     * ISSUING cannot interleave (the claim's UPDATE waits on this lock and then sees REFUNDED).
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from StripePurchase p where p.eventId = :eventId")
+    Optional<StripePurchase> lockByEventId(@Param("eventId") String eventId);
+
+    /**
      * By Checkout Session, which is the PAYMENT rather than the event (card atomicity audit, S1c).
      *
      * <p>One paid session can arrive as two different events: {@code checkout.session.completed}
@@ -61,6 +69,14 @@ public interface StripePurchaseRepository extends CrudRepository<StripePurchase,
      * pull on login). Bounded like the refund-state read.
      */
     List<StripePurchase> findTop200ByStallPubkeyAndVoucherIdIsNotNullOrderByCreatedAtDesc(String stallPubkey);
+
+    /**
+     * imani-wallet#834: the same list, one page at a time, so a stall's backfill can read EVERY
+     * minted card purchase rather than the newest 200 (an older legitimate coupon left out would be
+     * refused at the till in enforce). The caller passes a stable sort (created_at, then id).
+     */
+    org.springframework.data.domain.Slice<StripePurchase> findByStallPubkeyAndVoucherIdIsNotNull(
+            String stallPubkey, org.springframework.data.domain.Pageable page);
 
     /**
      * imani-wallet#570 backstop: gift purchases still holding personal fields long after the gift

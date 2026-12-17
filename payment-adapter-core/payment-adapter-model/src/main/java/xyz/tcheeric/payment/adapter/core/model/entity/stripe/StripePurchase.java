@@ -504,6 +504,13 @@ public class StripePurchase {
     @Column(name = "holder_lock_key", length = 66)
     private String holderLockKey;
 
+    /**
+     * imani-wallet#834: the sale nonce ({@code imani_sale}) from the session metadata (V35), or null.
+     * Public: the stall signs its issuance record over it. Never a payment id.
+     */
+    @Column(name = "imani_sale", length = 128)
+    private String imaniSale;
+
     /** Item 14: the mail half m of a v2 link. Not a key on its own; scrubbed with the seal. Never logged. */
     @lombok.ToString.Exclude
     @Column(name = "mail_half", length = 64)

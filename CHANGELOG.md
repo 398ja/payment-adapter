@@ -4,6 +4,15 @@
 
 ### Added
 
+- Shop-signed card issuance records, payment side (imani-wallet#834, custody K4). The session's
+  `imani_sale` is recorded on the purchase (V35) and handed to purchase-issuer as `sale`. With
+  `purchase.shop-record.enabled=true` (default false; needs `stripe.pi-sale-metadata=true` or the
+  boot refuses) every card checkout carries a sale nonce, the till's own or a fresh random one.
+  `POST /api/v1/purchases/{eventId}/refund` (purchase API token, only with
+  `purchase.shop-record.refund-enabled=true`, default false) refunds in full, on the stall's
+  connected account and once per purchase, a purchase the stall never signed a record for. It
+  never refunds a purchase with a coupon or a mint in flight.
+
 - Refund and dispute notices (imani-wallet#816, #361 finding 2). On a refund (full or partial), a
   dispute opened, won or lost, the stall and the voucher's holder each get a NIP-17 DM
   (`imani-card-payment-notice/1`) sealed by `purchase.gateway.private-key` and handed to
