@@ -365,6 +365,11 @@ public class GiftingService {
             if (shop.isEmpty() || !codeGiftable(shop.get())) {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_UNAVAILABLE);
             }
+            // #378: the shop must check out in the currency the buyer's card is charged in (the
+            // stall's, checked by stallRefusal above). Unknown refuses: the same neutral wording.
+            if (!shop.get().checksOutIn(d.getCurrency())) {
+                return Answer.error(HttpStatus.CONFLICT, SHOP_UNAVAILABLE);
+            }
             d.setGiftKind(PurchaseDraft.CODE);
             d.setShopKey(shop.get().redeemKey());
             d.setShopUrl(shop.get().url());
@@ -535,7 +540,8 @@ public class GiftingService {
         // The shop must still be there, with the same S, when the buyer pays (spec §1).
         if (PurchaseDraft.CODE.equals(d.getGiftKind())) {
             Optional<BuyerRoleReader.OnlineShop> shop = codeGifts ? onlineShops.apply(d.getStallPubkey()) : Optional.empty();
-            if (shop.isEmpty() || !codeGiftable(shop.get()) || !shop.get().redeemKey().equals(d.getShopKey())) {
+            if (shop.isEmpty() || !codeGiftable(shop.get()) || !shop.get().redeemKey().equals(d.getShopKey())
+                    || !shop.get().checksOutIn(d.getCurrency())) {
                 return Answer.error(HttpStatus.CONFLICT, SHOP_CHANGED);
             }
         }

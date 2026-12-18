@@ -108,7 +108,7 @@ class GiftingServiceTest {
 
     static final String S = "5".repeat(64);
     final AtomicReference<Optional<BuyerRoleReader.OnlineShop>> shop =
-            new AtomicReference<>(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce")));
+            new AtomicReference<>(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce", "EUR")));
     /** imani-deploy#639: what Imani's Shopify app answers for S. */
     private final AtomicReference<Optional<Boolean>> shopifyHeld = new AtomicReference<>(Optional.of(false));
 
@@ -653,7 +653,7 @@ class GiftingServiceTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"shopify", "", "bigcommerce"})
     void aShopifyOrUnknownPlatformShopGetsNoCode(String platform) {
         // #639: Shopify holds S on Imani's servers, an unknown platform is not trusted. Fail closed.
-        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, platform)));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, platform, "EUR")));
         var a = service.create(code("bob@example.com"), null);
         assertEquals(HttpStatus.CONFLICT, a.status());
         assertEquals(GiftingService.SHOP_UNAVAILABLE, error(a));
@@ -663,7 +663,7 @@ class GiftingServiceTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"woocommerce", "wordpress", "magento", "prestashop"})
     void aSelfHostedPluginShopGetsACode(String platform) {
-        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, platform)));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, platform, "EUR")));
         var a = service.create(code("bob@example.com"), null);
         assertTrue(a.status().is2xxSuccessful(), String.valueOf(a.status()));
         assertEquals(1, store.size());
@@ -681,7 +681,7 @@ class GiftingServiceTest {
 
     @Test
     void aStallClaimingWooOnAMyshopifyHostGetsNoCode() {
-        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive-store.myshopify.com", S, "woocommerce")));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive-store.myshopify.com", S, "woocommerce", "EUR")));
         var a = service.create(code("bob@example.com"), null);
         assertEquals(HttpStatus.CONFLICT, a.status());
         assertEquals(GiftingService.SHOP_UNAVAILABLE, error(a));
@@ -708,11 +708,55 @@ class GiftingServiceTest {
     @Test
     void theShopTurningShopifyBeforePayRefusesWith409() {
         UUID id = UUID.fromString((String) body(service.create(code("bob@example.com"), null)).get("draftId"));
-        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "shopify")));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "shopify", "EUR")));
         var a = service.pay(id, LINK);
         assertEquals(HttpStatus.CONFLICT, a.status());
         assertEquals(GiftingService.SHOP_CHANGED, error(a));
         assertTrue(mails.isEmpty());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"GBP", "USD", ""})
+    void aShopCheckingOutInAnotherOrUnknownCurrencyGetsNoCode(String shopCurrency) {
+        // payment-adapter#378: a GBP card code for an EUR shop is a code the recipient cannot spend.
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce", shopCurrency)));
+        var a = service.create(code("bob@example.com"), null);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_UNAVAILABLE, error(a));
+        assertTrue(store.isEmpty());
+    }
+
+    @Test
+    void aPreCurrencyShopRecordGetsNoCode() {
+        // #378: a record from before the plugin reported its currency reads as unknown: refused.
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce")));
+        assertEquals(HttpStatus.CONFLICT, service.create(code("bob@example.com"), null).status());
+        assertTrue(store.isEmpty());
+    }
+
+    @Test
+    void theShopCurrencyMatchesCaseInsensitively() {
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce", "eur")));
+        assertTrue(service.create(code("bob@example.com"), null).status().is2xxSuccessful());
+    }
+
+    @Test
+    void theShopChangingCurrencyBeforePayRefusesWith409() {
+        UUID id = UUID.fromString((String) body(service.create(code("bob@example.com"), null)).get("draftId"));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce", "GBP")));
+        var a = service.pay(id, LINK);
+        assertEquals(HttpStatus.CONFLICT, a.status());
+        assertEquals(GiftingService.SHOP_CHANGED, error(a));
+        assertTrue(mails.isEmpty());
+    }
+
+    @Test
+    void aVoucherGiftIgnoresTheShopCurrency() {
+        // #378 narrows code gifts only: a voucher is spent at the stall, in the stall's currency.
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", S, "woocommerce", "GBP")));
+        var a = service.create(new GiftingService.DraftRequest(STALL, null, 2000L, "EUR", null,
+                new GiftingService.Delivery("email", null, "bob@example.com", R, "v1.abc.def"), null, null, "me@example.com"), null);
+        assertTrue(a.status().is2xxSuccessful(), String.valueOf(a.status()));
     }
 
     @Test
@@ -751,7 +795,7 @@ class GiftingServiceTest {
     @Test
     void theShopMovingBeforePayRefusesWith409() {
         UUID id = UUID.fromString((String) body(service.create(code("bob@example.com"), null)).get("draftId"));
-        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", "6".repeat(64), "woocommerce")));
+        shop.set(Optional.of(new BuyerRoleReader.OnlineShop("https://olive.example", "6".repeat(64), "woocommerce", "EUR")));
         var a = service.pay(id, LINK);
         assertEquals(HttpStatus.CONFLICT, a.status());
         assertEquals(GiftingService.SHOP_CHANGED, error(a));

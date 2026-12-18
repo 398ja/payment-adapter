@@ -190,6 +190,20 @@ class BuyerRoleReaderTest {
                 "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + pk + "\"}}", "not json"}) {
             assertEquals(java.util.Optional.empty(), BuyerRoleReader.onlineShopFrom(list(record(bad, 1, "imani:merchant", sk)), pk), bad);
         }
+        // #378: the shop's checkout currency, ISO 4217 or unknown ("").
+        var withCurrency = BuyerRoleReader.onlineShopFrom(list(record(
+                "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + s + "\",\"platform\":\"woocommerce\",\"currency\":\"eur\"}}", 1, "imani:merchant", sk)), pk);
+        assertEquals("EUR", withCurrency.orElseThrow().currency());
+        org.junit.jupiter.api.Assertions.assertTrue(withCurrency.get().checksOutIn("eur"));
+        org.junit.jupiter.api.Assertions.assertFalse(withCurrency.get().checksOutIn("GBP"));
+        org.junit.jupiter.api.Assertions.assertFalse(withCurrency.get().checksOutIn(null));
+        assertEquals("", ok.get().currency());
+        org.junit.jupiter.api.Assertions.assertFalse(ok.get().checksOutIn("EUR"));
+        for (String c : new String[] {"\"EURO\"", "\"€\"", "978", "null", "\"\""}) {
+            var shop = BuyerRoleReader.onlineShopFrom(list(record(
+                    "{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + s + "\",\"platform\":\"woocommerce\",\"currency\":" + c + "}}", 1, "imani:merchant", sk)), pk);
+            assertEquals("", shop.orElseThrow().currency(), c);
+        }
         // Newest record wins: a stall that withdrew its shop has none.
         assertEquals(java.util.Optional.empty(), BuyerRoleReader.onlineShopFrom(list(
                 record("{\"online_shop\":{\"url\":\"https://olive.example\",\"redeem_key\":\"" + s + "\"}}", 1, "imani:merchant", sk),
