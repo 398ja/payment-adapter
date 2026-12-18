@@ -91,8 +91,28 @@ class WebhookSubscriptionCheckTest {
         check(ENDPOINT_ID);
 
         assertThat(missing()).isEqualTo(1.0);
-        assertThat(failed()).isZero();
+        // imani-deploy#688: a check that finds events missing did not pass, so it is not 0.
+        assertThat(failed()).isEqualTo(1.0);
         assertThat(alerts()).singleElement().asString().contains("charge.dispute.created", ENDPOINT_ID);
+    }
+
+    /**
+     * imani-deploy#688, the rc2 preprod shape: the endpoint read fine but delivered 7 of 13 handled
+     * events. Both gauges say so, and both go back to 0 once the events are added.
+     */
+    @Test
+    void missingEventsFailTheCheckUntilTheyAreAdded() {
+        endpointSubscribes("enabled", "checkout.session.completed");
+        WebhookSubscriptionCheck check = checkFor(ENDPOINT_ID);
+
+        check.checkAll();
+        assertThat(missing()).isEqualTo(2.0);
+        assertThat(failed()).isEqualTo(1.0);
+
+        endpointSubscribes("enabled", "checkout.session.completed", "charge.refunded", "charge.dispute.created");
+        check.checkAll();
+        assertThat(missing()).isZero();
+        assertThat(failed()).isZero();
     }
 
     /** A disabled endpoint delivers nothing, so every handled event is missing. */
