@@ -76,7 +76,7 @@
              RECEIVE quote lookup failed as phoenixd_lookup_failed against real phoenixd too). -->
         <phoenixd-java.version>0.3.3</phoenixd-java.version>
         <phoenixd-mock.version>0.3.3</phoenixd-mock.version>
-        <nostr-java.version>2.4.4</nostr-java.version>
+        <nostr-java.version>2.4.5</nostr-java.version>
         <nap.version>0.9.0</nap.version>
         <zxing.version>3.5.4</zxing.version>
         <mockito.version>5.24.0</mockito.version>
